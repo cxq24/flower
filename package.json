@@ -1,0 +1,19 @@
+{
+  "name": "florist-odd-orders",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/serve.mjs",
+    "test": "node --test test/*.test.js",
+    "check": "npm test && npm run build && node scripts/check.mjs",
+    "package": "npm run check && python3 scripts/package.py"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
