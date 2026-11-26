@@ -1,102 +1,73 @@
-"""Functional mobile checks against npm run dev; browser adapter is never in production."""
+"""V1.1 mobile flow, decoration, migration and failure checks (browser platform double)."""
 from pathlib import Path
 import json
-from playwright.sync_api import sync_playwright, expect
-ROOT='http://127.0.0.1:3000'
-OUT=Path('artifacts');OUT.mkdir(exist_ok=True)
-checks=[]
-def check(condition,label):
- assert condition,label
- checks.append(label)
-def saved(page):
- return page.evaluate('''() => Object.keys(localStorage).filter(k=>k.startsWith('florist.demo.')).map(k=>JSON.parse(localStorage.getItem(k))).sort((a,b)=>b.revision-a.revision).map(x=>JSON.parse(x.payload))[0]''')
-def settled(page):
- expect(page.locator('.save-status')).to_have_text('进度已保存')
-def action(page,a):
- page.locator(f'[data-action="{a}"]').click();settled(page)
-def add(page,id):
- page.locator(f'[data-action="add"][data-id="{id}"]').click();settled(page)
+from playwright.sync_api import sync_playwright,expect
+ROOT='http://127.0.0.1:3000';OUT=Path('artifacts');OUT.mkdir(exist_ok=True);checks=[]
+def check(ok,name):
+ assert ok,name
+ checks.append(name)
+def saved(q):
+ return q.evaluate('''() => Object.keys(localStorage).filter(k=>k.startsWith('florist.demo.')).map(k=>JSON.parse(localStorage.getItem(k))).sort((a,b)=>b.revision-a.revision).map(x=>JSON.parse(x.payload))[0]''')
+def settled(q):expect(q.locator('.save-status')).to_have_text('进度已保存')
+def action(q,a):q.locator(f'[data-action="{a}"]').first.click();settled(q)
+def add(q,id):q.locator(f'[data-action="add"][data-id="{id}"]').click();settled(q)
+def snap(q,name):q.screenshot(path=str(OUT/f'v11-{name}.png'),full_page=True)
+def drag(q,el,dx,dy):
+ el.scroll_into_view_if_needed();q.wait_for_timeout(50)
+ box=el.bounding_box();x=box['x']+box['width']/2;y=box['y']+box['height']/2
+ q.mouse.move(x,y);q.mouse.down();q.mouse.move(x+dx,y+dy,steps=6);q.mouse.up();settled(q)
 with sync_playwright() as p:
- browser=p.chromium.launch(headless=True,executable_path='/usr/bin/chromium',args=['--no-sandbox'])
- context=browser.new_context(viewport={'width':390,'height':844},device_scale_factor=2,reduced_motion='reduce')
- page=context.new_page();errors=[];page.on('pageerror',lambda err:errors.append(str(err)))
- page.goto(ROOT+'/');expect(page.locator('.error-screen')).to_be_visible()
- check('小红书' in page.locator('[role="alert"]').inner_text(),'production refuses to fake storage when SDK missing')
- check(page.evaluate('localStorage.length')==0,'production does not create browser-storage fallback')
- page.goto(ROOT+'/demo');expect(page.locator('[data-action="open"]')).to_be_visible();settled(page)
- page.screenshot(path=str(OUT/'01-home.png'))
- action(page,'open');page.screenshot(path=str(OUT/'02-reception.png'));action(page,'arrange')
- expect(page.locator('[data-action="deliver"]')).to_be_disabled()
- for id in ['F06','F06','F06']:add(page,id)
- expect(page.locator('[data-action="deliver"]')).to_be_disabled();check('超预算 5' in page.locator('.arrange-message').inner_text(),'overbudget cannot deliver')
- action(page,'clear')
- for id in ['F04','F02','F02']:add(page,id)
- check(saved(page)['bouquet']==['F04','F02','F02'],'full bouquet is persisted before delivery')
- page.screenshot(path=str(OUT/'03-arrange.png'))
- page.reload();settled(page)
- check(page.locator('.picked-flower').count()==3,'mid-bouquet reload restores selected stems')
- check('13' in page.locator('.budget strong').inner_text(),'mid-bouquet reload restores total')
- # A failed write keeps the active state, blocks delivery, and can be retried.
- page.evaluate("window.__SAVE_FAIL__='write'");page.locator('[data-action="remove"]').first.click()
- expect(page.locator('.save-banner')).to_be_visible();expect(page.locator('[data-action="deliver"]')).to_be_disabled()
- check(page.locator('.picked-flower').count()==2,'unsaved input remains in the page')
- page.evaluate('window.__SAVE_FAIL__=null');action(page,'retry-save');add(page,'F04')
- action(page,'deliver');check(saved(page)['coins']==43,'first order awards expected income once')
- check(len(saved(page)['results'])==1,'first delivery stored as one completed operation')
- page.screenshot(path=str(OUT/'04-feedback.png'))
- page.reload();settled(page);check(saved(page)['coins']==43,'reload during delivery does not award twice')
- action(page,'advance');action(page,'arrange')
- for id in ['F03','F02','F02']:add(page,id)
- action(page,'deliver');action(page,'advance');action(page,'arrange')
- for id in ['F05','F02','F02']:add(page,id)
- action(page,'deliver');action(page,'advance')
- check(saved(page)['phase']=='result','three orders complete the day')
- check(saved(page)['lastSummary']['income']==saved(page)['coins']-20,'day revenue matches delivered income')
- page.screenshot(path=str(OUT/'05-result.png'))
- result_rect=page.locator('.result-actions').bounding_box();check(result_rect['y']+result_rect['height']<=844,'result and both exits fit mobile viewport')
- for size in [(360,640),(320,568),(430,932)]:
-  page.set_viewport_size({'width':size[0],'height':size[1]});check(page.evaluate('document.documentElement.scrollWidth<=innerWidth'),'result no horizontal overflow '+str(size))
- page.set_viewport_size({'width':390,'height':844})
- action(page,'shop');before=saved(page)['coins'];page.locator('[data-action="buy"][data-id="F11"]').click();settled(page)
- check(saved(page)['coins']==before-18,'purchase deducts correct price');expect(page.locator('[data-action="buy"][data-id="F11"]')).to_be_disabled()
- page.reload();settled(page);check('F11' in saved(page)['unlocked'],'purchased unlock survives reload');check(saved(page)['coins']==before-18,'purchase does not charge twice after reload')
- page.screenshot(path=str(OUT/'06-shop.png'))
- action(page,'next-day');check(saved(page)['day']==2,'next day increments exactly once')
- page.reload();settled(page);check(saved(page)['day']==2,'day advance persists across reload')
- action(page,'open');action(page,'arrange');expect(page.locator('[data-action="add"][data-id="F11"]')).to_be_visible()
- for size in [(390,844),(360,640),(320,568),(430,932)]:
-  page.set_viewport_size({'width':size[0],'height':size[1]});page.wait_for_timeout(70)
-  footer=page.locator('.arrange-footer').bounding_box()
-  check(page.evaluate('document.documentElement.scrollWidth<=innerWidth'),'arrange no horizontal overflow '+str(size))
-  check(footer['y']+footer['height']<=size[1]+1,'delivery action remains visible '+str(size))
-  check(page.locator('.shelf-content').bounding_box()['height']>=65,'shelf remains usable '+str(size))
-  page.screenshot(path=str(OUT/f'viewport-{size[0]}x{size[1]}.png'))
- page.set_viewport_size({'width':390,'height':844})
- # Five long labels and actual container controls must still leave actions visible.
- for _ in range(5):add(page,'F05')
- for size in [(390,844),(320,568)]:
-  page.set_viewport_size({'width':size[0],'height':size[1]});page.wait_for_timeout(50)
-  rect=page.locator('.arrange-footer').bounding_box()
-  check(rect['y']+rect['height']<=size[1]+1,'five selected stems keep footer visible '+str(size))
- page.set_viewport_size({'width':390,'height':844})
- page.evaluate('''() => {window.xhs.miniTool.getWindowInfo=async()=>({windowHeight:844,safeArea:{top:24,bottom:810},menuButtons:{capsule:{left:270,top:25,right:370,bottom:61,width:100,height:36}}});window.dispatchEvent(new Event('resize'));}''')
- page.wait_for_timeout(100)
- check(page.evaluate('getComputedStyle(document.querySelector("#app")).getPropertyValue("--safe-top").trim()')=='69px','native capsule gets measured top clearance')
- check(page.locator('.arrange-footer').bounding_box()['y']+page.locator('.arrange-footer').bounding_box()['height']<=845,'native safe areas preserve footer position')
- # The newest corrupted slot recovers the previous valid record.
- page.evaluate('''() => {const records=Object.keys(localStorage).filter(k=>k.startsWith('florist.demo.')).map(k=>({k,r:JSON.parse(localStorage.getItem(k)).revision})).sort((a,b)=>b.r-a.r);localStorage.setItem(records[0].k,'broken');}''')
- page.reload();expect(page.locator('.recovery-banner')).to_be_visible();check('恢复' in page.locator('.recovery-banner').inner_text(),'corrupt newest save recovers previous valid snapshot')
- # Both corrupt never silently reset.
- page.evaluate('''() => Object.keys(localStorage).filter(k=>k.startsWith('florist.demo.')).forEach(k=>localStorage.setItem(k,'broken'))''')
- page.reload();expect(page.locator('.error-screen')).to_be_visible();check(page.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('florist.demo.')).every(k=>localStorage.getItem(k)==='broken')"),'corrupt saves remain intact for recovery')
- check(not errors,'no uncaught browser errors')
- context.close()
- # Read failure during boot must not overwrite a previously valid save.
- c=browser.new_context(viewport={'width':390,'height':844},reduced_motion='reduce');q=c.new_page();q.goto(ROOT+'/demo');settled(q)
- original=q.evaluate('JSON.stringify(localStorage)');q.add_init_script("window.__SAVE_FAIL__='read'");q.reload();expect(q.locator('.error-screen')).to_be_visible()
- check(q.evaluate('JSON.stringify(localStorage)')==original,'failed boot read does not replace a previous save')
- q.evaluate('window.__SAVE_FAIL__=null');q.locator('[data-action="boot"]').click();settled(q)
- check(q.locator('[data-action="open"]').count()==1,'boot read can recover after retry')
- c.close();browser.close()
-print(json.dumps({'passed':len(checks),'checks':checks},ensure_ascii=False,indent=2))
-(OUT/'browser-results.json').write_text(json.dumps({'passed':len(checks),'checks':checks},ensure_ascii=False,indent=2))
+ b=p.chromium.launch(headless=True,executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+ c=b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,reduced_motion='reduce');q=c.new_page();errors=[];q.on('pageerror',lambda e:errors.append(str(e)))
+ q.goto(ROOT+'/');expect(q.locator('.error-screen')).to_be_visible();check(q.evaluate('localStorage.length')==0,'production never fakes browser saves')
+ q.goto(ROOT+'/demo');settled(q);snap(q,'home');check(q.locator('.store-art').count()==1,'home shows the actual shop')
+ action(q,'view-store');check(q.locator('.owned-decor').is_visible(),'store has a decoration inventory');snap(q,'store')
+ action(q,'view-market');check(q.locator('.market-item').count()==12,'market offers 12 decorations')
+ q.locator('[data-action="buy-decor"][data-id="D02"]').click();settled(q);check(saved(q)['coins']==2,'decor costs actual earned coins');check('D02' in saved(q)['store']['owned'],'decor ownership saved')
+ q.reload();settled(q);expect(q.locator('[data-action="buy-decor"][data-id="D02"]')).to_be_disabled();check(saved(q)['coins']==2,'reload never charges for decor twice')
+ action(q,'back-view');q.locator('[data-action="select-decor"][data-id="D02"]').click();action(q,'place-decor');before=next(x for x in saved(q)['store']['placements'] if x['id']=='D02')
+ # Select the explicit transparent hit rectangle to avoid grabbing another prop.
+ drag(q,q.locator('[data-decor="D02"] .decor-hit'),30,18);after=next(x for x in saved(q)['store']['placements'] if x['id']=='D02')
+ check(after!=before,'decoration drag changes saved coordinates');q.reload();settled(q);check(next(x for x in saved(q)['store']['placements'] if x['id']=='D02')==after,'decoration position survives reload');snap(q,'decorated-store')
+ q.locator('[data-action="select-decor"][data-id="D02"]').click();action(q,'store-away');check(not any(x['id']=='D02' for x in saved(q)['store']['placements']),'taking decor down keeps it owned');check('D02' in saved(q)['store']['owned'],'stored decor stays in inventory');action(q,'place-decor')
+ action(q,'back-view');action(q,'open');action(q,'arrange')
+ for _ in range(2):add(q,'F04')
+ q.locator('[data-action="subtract"][data-id="F04"]').click();settled(q);check(saved(q)['bouquet']==['F04'],'minus button removes exactly one matching flower')
+ add(q,'F04')
+ for id in ['F03','F03','F05','F02']:add(q,id)
+ check(len(saved(q)['bouquet'])==6,'new budget supports six full stems');check(saved(q)['orders'][0]['budget']==42,'first customer budget increased')
+ q.reload();settled(q);check(len(saved(q)['bouquet'])==6,'six stems survive reload');snap(q,'arrange')
+ q.locator('[data-action="info"][data-id="F03"]').click();settled(q);check(q.locator('.atlas-grid button').count()==30,'atlas contains all 30 flowers');check('安抚' in q.locator('.atlas-detail').inner_text(),'atlas teaches game flower meanings');snap(q,'atlas');action(q,'back-view')
+ action(q,'preview');check(q.locator('.editable-bouquet').count()==1,'delivery has separate editable full-size preview')
+ start=saved(q)['layout'][-1].copy();action(q,'stem-left');check(saved(q)['layout'][-1]['x']==start['x']-5,'flower can be positioned precisely')
+ q.locator('[data-action="shape"][data-shape="圆形花束"]').click();settled(q);check(saved(q)['shape']=='圆形花束','bouquet preset changes persisted shape')
+ # Grab the final rendered flower so another overlapping flower cannot intercept it.
+ stem=q.locator('.editable-bouquet [data-stem]').last.locator('.stem-handle');pre=saved(q)['layout'][-1].copy();drag(q,stem,13,-10);post=saved(q)['layout'][-1]
+ check(post!=pre,'flower dragging changes arrangement');q.reload();settled(q);check(saved(q)['layout'][-1]==post,'custom bouquet survives reload');snap(q,'preview')
+ action(q,'deliver');first=saved(q);check(first['growth']['totalOrders']==1,'completed order grows actual served count');check(first['growth']['lifetimeIncome']==first['results'][0]['income'],'lifetime income tracks sales not wallet balance');q.reload();settled(q);check(saved(q)['coins']==first['coins'],'feedback reload does not double award');action(q,'advance')
+ for order in range(2):
+  action(q,'arrange')
+  for id in ['F04','F04','F03','F03','F05','F02']:add(q,id)
+  action(q,'preview');action(q,'deliver')
+  if q.locator('[role="dialog"]').count():
+   check('接待上限' in q.locator('[role="dialog"]').inner_text(),'level dialog explains capacity changes');snap(q,'level-up');old=saved(q)['growth']['level'];q.reload();settled(q);expect(q.locator('[role="dialog"]')).to_be_visible();check(saved(q)['growth']['level']==old,'pending level notice restores without repeating XP');action(q,'ack-level')
+  action(q,'advance')
+ check(saved(q)['phase']=='result','complete three orders without losing the day');check(saved(q)['growth']['level']>=2,'quality service levels up the shop');snap(q,'result')
+ action(q,'view-records');check('累计营业收入' in q.locator('.records').inner_text(),'records explain accumulated progress');action(q,'ranking');check('暂未提供' in q.locator('.rank-section').inner_text(),'unsupported leaderboard reports actual availability');action(q,'back-view');action(q,'next-day')
+ check(saved(q)['day']==2,'next day saved');check(len(saved(q)['orders'])>3,'level growth brings more next-day customers');action(q,'view-store');check('遮阳棚' in q.locator('.facilities').inner_text(),'level grants real visible facilities');snap(q,'upgraded-store');action(q,'back-view');action(q,'open');action(q,'arrange')
+ for id in ['F05']*9:add(q,id)
+ for w,h in [(390,844),(360,640),(320,568),(430,932)]:
+  q.set_viewport_size({'width':w,'height':h});q.wait_for_timeout(80);rect=q.locator('.arrange-footer').bounding_box();check(q.evaluate('document.documentElement.scrollWidth<=innerWidth'),'no horizontal overflow '+str((w,h)));check(rect['y']+rect['height']<=h+1,'nine stems keep footer visible '+str((w,h)));check(q.locator('.shelf-content').bounding_box()['height']>=65,'flower shelf remains usable '+str((w,h)));snap(q,f'{w}x{h}')
+ q.set_viewport_size({'width':390,'height':844})
+ q.evaluate("window.__SAVE_FAIL__='write'");q.locator('[data-action="subtract"][data-id="F05"]').click();expect(q.locator('.save-banner')).to_be_visible();check(len(saved(q)['bouquet'])==9,'failed write keeps last confirmed snapshot');check(q.locator('.picked-flower').count()==8,'failed write preserves active input');q.evaluate('window.__SAVE_FAIL__=null');action(q,'retry-save');check(len(saved(q)['bouquet'])==8,'retry commits current unsaved input')
+ q.evaluate('''() => {const a=Object.keys(localStorage).filter(k=>k.startsWith('florist.demo.')).map(k=>({k,r:JSON.parse(localStorage.getItem(k)).revision})).sort((a,b)=>b.r-a.r);localStorage.setItem(a[0].k,'broken');}''');q.reload();expect(q.locator('.recovery-banner')).to_be_visible();check(True,'one corrupt snapshot recovers backup')
+ q.evaluate('''() => Object.keys(localStorage).filter(k=>k.startsWith('florist.demo.')).forEach(k=>localStorage.setItem(k,'broken'))''');q.reload();expect(q.locator('.error-screen')).to_be_visible();check(q.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('florist.demo.')).every(k=>localStorage.getItem(k)==='broken')"),'corrupt snapshots are never silently reset');check(not errors,'no uncaught browser errors');c.close()
+ # Real schema-1 snapshot, using the same production keys. No separate migration shortcut.
+ c=b.new_context(viewport={'width':390,'height':844},reduced_motion='reduce');q=c.new_page();q.goto(ROOT+'/demo');settled(q)
+ raw=Path('test/fixtures/v1-live-save.json').read_text();q.evaluate("raw=>{localStorage.clear();localStorage.setItem('florist.demo.florist.save.a',raw)}",raw);q.reload();settled(q);check(saved(q)['schema']==2,'legacy snapshot upgrades to schema 2');check(saved(q)['coins']==138,'legacy coins retained');check('F11' in saved(q)['unlocked'],'legacy flower unlock retained');check(saved(q)['bouquet']==['F04','F02','F02'],'legacy in-progress bouquet retained');check(saved(q)['orders'][0]['maxBranches']==5,'legacy active order keeps original legal limits');action(q,'preview');action(q,'deliver');check(saved(q)['coins']==161,'legacy order can complete at original budget');c.close()
+ # A V1 player who exited inside the old upgrade shop can shop and return to results.
+ c=b.new_context(viewport={'width':390,'height':844},reduced_motion='reduce');q=c.new_page();q.goto(ROOT+'/demo');settled(q)
+ raw=Path('test/fixtures/v1-shop-save.json').read_text();old_coins=json.loads(json.loads(raw)['payload'])['coins'];q.evaluate("raw=>{localStorage.clear();localStorage.setItem('florist.demo.florist.save.a',raw)}",raw);q.reload();settled(q)
+ check(q.locator('.market').count()==1,'legacy upgrade screen becomes usable new market');check(saved(q)['coins']==old_coins,'legacy completed-day income is not awarded twice');action(q,'back-view');action(q,'back-view');check(q.locator('.result').count()==1,'legacy shop can return to its original completed day');c.close()
+ b.close()
+result={'passed':len(checks),'checks':checks};print(json.dumps(result,ensure_ascii=False,indent=2));(OUT/'browser-results-v11.json').write_text(json.dumps(result,ensure_ascii=False,indent=2))

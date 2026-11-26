@@ -46,3 +46,38 @@ for n in range(1,17):
  svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 190">'+s+'</svg>'
  (root/f'F{n:02}.svg').write_text(svg)
 print('Created 16 original botanical illustrations.')
+
+for n in range(17,31):
+ s=stem()
+ if n==17:
+  for a in range(0,360,60):s+=f'<path d="M65 60Q42 45 65 12Q89 43 65 60" fill="#faf7e6" stroke="#d5d9c9" transform="rotate({a} 65 60)"/>'
+  s+='<path d="M65 60L55 43M65 60L76 45M65 60L66 36" stroke="#b79858" stroke-width="2"/>'
+ elif n==18:s+=blossom(65,53,31,'#df966b','#795946',17)
+ elif n in [19,26]:
+  for j in range(4):
+   for a in range(0,360,45):s+=f'<ellipse cx="65" cy="{43+j*3}" rx="{20-j*4}" ry="{24-j*4}" fill="{["#c98598","#dea2ad","#edbcc2","#f4d0d1"][j]}" transform="rotate({a+j*15} 65 57)"/>'
+ elif n in [20,22,23,24]:
+  s+='<path d="M65 114L66 20M65 89L38 55M65 74L91 34" fill="none" stroke="#73917a" stroke-width="2"/>'
+  for j,(x,y) in enumerate([(66,25),(57,44),(76,53),(63,70),(38,55),(90,34)]):
+   c={20:'#9bb5d2',22:'#e2a8ba',23:'#ecd080',24:'#b5a7cc'}[n]
+   if n==24:s+=f'<path d="M{x-7} {y}Q{x-8} {y+10} {x-12} {y+16}Q{x} {y+24} {x+11} {y+16}Q{x+7} {y+10} {x+7} {y}Z" fill="{c}" stroke="#8f83ae" stroke-width=".6"/>'
+   else:s+=blossom(x,y,10 if n==20 else 12,c,'#d3b76a',5)
+ elif n==21:
+  for x,y in [(48,48),(77,44),(66,70)]:s+=blossom(x,y,20,'#a397bd','#e1c77f',5)
+ elif n==25:s+='<path d="M65 85Q29 58 51 27Q70 11 88 23Q112 63 65 85" fill="#f3f3e9" stroke="#cbd5c7"/><path d="M65 84Q57 58 70 35Q70 65 65 84" fill="#d9b956"/><path d="M51 27Q66 53 89 23" fill="#e5e8da"/>'
+ elif n==27:
+  s+=blossom(65,53,29,'#d9906b','#f1c5a2',5)+'<path d="M58 56Q65 78 74 55Q65 48 58 56" fill="#b75d61"/>'
+ elif n==28:
+  s='<path d="M65 176L65 30" stroke="#839a90" stroke-width="2"/>'
+  for i in range(5):
+   y=44+i*25
+   s+=f'<path d="M65 {y+24}Q31 {y+18} 32 {y}Q48 {y-7} 65 {y+24}Q81 {y-8} 100 {y}Q96 {y+22} 65 {y+24}" fill="#b7c4bb" stroke="#98aca0" stroke-width="1"/>'
+ elif n==29:
+  s='<path d="M65 175 65 55M65 110 32 43M65 100 95 42M65 85 47 30M65 80 80 23" stroke="#86a18b" stroke-width="1.5" fill="none"/>'
+  for x,y in [(65,55),(32,43),(95,42),(47,30),(80,23)]:
+   for j in range(6):s+=blossom(x+(j%3-1)*6,y+(j//3-1)*5,4,'#fffdf3','#d9c997',5)
+ else:
+  s='<path d="M65 176L65 30M65 120L35 73M65 101L91 54M65 78L46 39" stroke="#7e8d6d" stroke-width="2" fill="none"/>'
+  for x,y in [(65,30),(62,55),(46,39),(91,54),(35,73),(75,78),(51,94)]:s+=f'<circle cx="{x}" cy="{y}" r="8" fill="#b66361"/><circle cx="{x-2}" cy="{y-2}" r="2" fill="#e4b0a1"/>'
+ (root/f'F{n:02}.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 190">'+s+'</svg>')
+print('Created 14 additional original botanical illustrations (30 total).')

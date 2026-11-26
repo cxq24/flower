@@ -8,8 +8,13 @@ import {
   REVIEWS,
   byFlower,
   byWrap,
+  DECOR,
+  byDecor,
 } from "./data.js";
-export const SCHEMA = 1;
+import { makeLayout, validLayout, SHAPES, clamp } from "./layout.js";
+import { freshGrowth, award, trafficFor, validGrowth } from "./progression.js";
+import { validateState as validateV1 } from "./legacy.js";
+export const SCHEMA = 2;
 export const clone = (x) => JSON.parse(JSON.stringify(x));
 export function availableFlowers(state) {
   return FLOWERS.filter(
@@ -38,9 +43,12 @@ export function violations(order, bouquet, wrap) {
   );
 }
 export function legality(state) {
-  if (state.bouquet.length < 3)
-    return `再选 ${3 - state.bouquet.length} 枝就能交货`;
-  if (state.bouquet.length > 5) return "最多选择 5 枝花";
+  const order = state.orders[state.orderIndex],
+    min = order.minBranches || 5,
+    max = order.maxBranches || 9;
+  if (state.bouquet.length < min)
+    return `再选 ${min - state.bouquet.length} 枝就能交货`;
+  if (state.bouquet.length > max) return `最多选择 ${max} 枝花`;
   if (!byWrap(state.wrap)) return "请选择包装";
   if (
     !state.bouquet.every((id) =>
@@ -124,27 +132,35 @@ function shuffle(items, rng) {
     .sort((a, b) => a.key - b.key)
     .map((x) => x.item);
 }
-export function createOrders(day, rng = Math.random) {
-  let normal = shuffle(
-    ORDERS.filter((o) => !o.rare),
-    rng,
-  ).slice(0, 3);
-  if (day === 1) normal = [ORDERS[14], ORDERS[2], ORDERS[7]];
-  const chosen =
-    day >= 5 && rng() < 0.2
-      ? normal.concat(
-          shuffle(
-            ORDERS.filter((o) => o.rare),
-            rng,
-          ).slice(0, 1),
-        )
-      : normal;
+export function createOrders(day, rng = Math.random, count = 3) {
+  const normalPool = ORDERS.filter((o) => !o.rare),
+    chosen = [];
+  while (chosen.length < count) {
+    const batch = shuffle(normalPool, rng);
+    chosen.push(...batch.slice(0, count - chosen.length));
+  }
+  if (day === 1) {
+    chosen.splice(
+      0,
+      Math.min(3, count),
+      ...[ORDERS[14], ORDERS[2], ORDERS[7]].slice(0, count),
+    );
+  }
+  if (day >= 5 && rng() < 0.2)
+    chosen[chosen.length - 1] = shuffle(
+      ORDERS.filter((o) => o.rare),
+      rng,
+    )[0];
   return chosen.map((o, i) => {
     const copy = clone(o);
     if (copy.id === 2 && day >= 3) copy.bans = ["不能白"];
     if (day <= 2) copy.bans = copy.bans.slice(0, 1);
-    if (day >= 3)
-      copy.budget = Math.max(11, copy.budget + Math.floor(rng() * 9) - 4);
+    copy.budget = Math.max(
+      40,
+      copy.budget + 24 + (day >= 3 ? Math.floor(rng() * 9) - 4 : 0),
+    );
+    copy.minBranches = 5;
+    copy.maxBranches = 9;
     copy.name = NAMES[Math.floor(rng() * NAMES.length)];
     copy.look = LOOKS[Math.floor(rng() * LOOKS.length)];
     copy.key = `d${day}-o${i}`;
@@ -168,10 +184,18 @@ export function freshState(rng = Math.random) {
     results: [],
     lastSummary: null,
     usedReviews: [],
+    layout: [],
+    shape: "自然散束",
+    growth: freshGrowth(),
+    dayCapacity: 3,
+    dayTrafficRatio: 1,
+    store: { owned: ["D01"], placements: [{ id: "D01", x: 62, y: 267 }] },
+    ui: { view: null, returnView: null },
   };
 }
 export function delivery(state, rng = Math.random) {
-  if (state.phase !== "arrange" || legality(state)) return state;
+  if (!["arrange", "preview"].includes(state.phase) || legality(state))
+    return state;
   const next = clone(state),
     order = next.orders[next.orderIndex];
   if (next.results.some((r) => r.key === order.key)) return state;
@@ -197,10 +221,13 @@ export function delivery(state, rng = Math.random) {
     key: order.key,
     bouquet: next.bouquet.slice(),
     wrap: next.wrap,
+    layout: clone(next.layout),
+    shape: next.shape,
     name: order.name,
     occasion: order.occasion,
     rare: order.rare,
   });
+  next.results[next.results.length - 1].xp = award(next.growth, result);
   next.coins += result.income;
   next.phase = "feedback";
   return next;
@@ -220,6 +247,8 @@ export function summary(state) {
     day: state.day,
     bouquet: best.bouquet.slice(),
     wrap: best.wrap,
+    layout: clone(best.layout || makeLayout(best.bouquet.length)),
+    shape: best.shape || "自然散束",
     income: results.reduce((s, r) => s + r.income, 0),
     review: chosen.review,
     rare: results.some((r) => r.bonus > 0),
@@ -231,10 +260,15 @@ export function advance(state) {
   const n = clone(state);
   if (n.orderIndex === n.orders.length - 1) {
     n.lastSummary = summary(n);
+    n.growth.bestDayIncome = Math.max(
+      n.growth.bestDayIncome,
+      n.lastSummary.income,
+    );
     n.phase = "result";
   } else {
     n.orderIndex++;
     n.bouquet = [];
+    n.layout = [];
     n.wrap = "W01";
     n.phase = "reception";
   }
@@ -244,11 +278,15 @@ export function nextDay(state, rng = Math.random) {
   if (!["result", "shop"].includes(state.phase)) return state;
   const n = clone(state);
   n.day++;
-  n.orders = createOrders(n.day, rng);
+  const traffic = trafficFor(n.growth);
+  n.dayCapacity = traffic.capacity;
+  n.dayTrafficRatio = traffic.ratio;
+  n.orders = createOrders(n.day, rng, traffic.count);
   n.orderIndex = 0;
   n.results = [];
   n.usedReviews = [];
   n.bouquet = [];
+  n.layout = [];
   n.wrap = "W01";
   n.phase = "home";
   return n;
@@ -256,7 +294,7 @@ export function nextDay(state, rng = Math.random) {
 export function buy(state, id) {
   const upgrade = UPGRADES.find((u) => u.id === id);
   if (
-    state.phase !== "shop" ||
+    (state.phase !== "shop" && state.ui.view !== "market") ||
     !upgrade ||
     state.coins < upgrade.price ||
     state.unlocked.includes(id) ||
@@ -273,9 +311,15 @@ export function validateState(s) {
   if (
     !s ||
     s.schema !== SCHEMA ||
-    !["home", "reception", "arrange", "feedback", "result", "shop"].includes(
-      s.phase,
-    )
+    ![
+      "home",
+      "reception",
+      "arrange",
+      "preview",
+      "feedback",
+      "result",
+      "shop",
+    ].includes(s.phase)
   )
     return false;
   if (
@@ -295,7 +339,7 @@ export function validateState(s) {
   if (
     !Array.isArray(s.orders) ||
     s.orders.length < 3 ||
-    s.orders.length > 4 ||
+    s.orders.length > 15000 ||
     !Number.isInteger(s.orderIndex) ||
     s.orderIndex < 0 ||
     s.orderIndex >= s.orders.length
@@ -328,7 +372,7 @@ export function validateState(s) {
     return false;
   if (
     !Array.isArray(s.bouquet) ||
-    s.bouquet.length > 5 ||
+    s.bouquet.length > 9 ||
     !s.bouquet.every((id) => byFlower(id) && s.unlocked.includes(id)) ||
     !byWrap(s.wrap) ||
     !s.unlocked.includes(s.wrap) ||
@@ -356,7 +400,7 @@ export function validateState(s) {
         typeof r.review === "string" &&
         Array.isArray(r.bouquet) &&
         r.bouquet.length >= 3 &&
-        r.bouquet.length <= 5 &&
+        r.bouquet.length <= 9 &&
         r.bouquet.every(byFlower) &&
         byWrap(r.wrap),
     )
@@ -385,5 +429,145 @@ export function validateState(s) {
       !Number.isSafeInteger(s.lastSummary.income))
   )
     return false;
+  if (new Set(s.orders.map((o) => o.key)).size !== s.orders.length)
+    return false;
+  if (
+    !validGrowth(s.growth) ||
+    !validLayout(s.layout, s.bouquet.length) ||
+    !SHAPES.includes(s.shape)
+  )
+    return false;
+  if (
+    !s.ui ||
+    ![null, "store", "market", "atlas", "records"].includes(s.ui.view) ||
+    ![null, "store", "market", "atlas", "records"].includes(s.ui.returnView)
+  )
+    return false;
+  if (
+    !Number.isSafeInteger(s.dayCapacity) ||
+    s.dayCapacity < 3 ||
+    ![1, 0.85, 0.7, 0.6].includes(s.dayTrafficRatio)
+  )
+    return false;
+  if (
+    !s.orders.every(
+      (o) =>
+        Number.isInteger(o.minBranches) &&
+        Number.isInteger(o.maxBranches) &&
+        o.minBranches >= 3 &&
+        o.maxBranches <= 9 &&
+        o.minBranches <= o.maxBranches,
+    )
+  )
+    return false;
+  if (
+    !s.store ||
+    !Array.isArray(s.store.owned) ||
+    !s.store.owned.every(byDecor) ||
+    new Set(s.store.owned).size !== s.store.owned.length ||
+    !Array.isArray(s.store.placements) ||
+    s.store.placements.length > s.store.owned.length ||
+    new Set(s.store.placements.map((p) => p.id)).size !==
+      s.store.placements.length ||
+    !s.store.placements.every(
+      (p) =>
+        s.store.owned.includes(p.id) &&
+        Number.isFinite(p.x) &&
+        p.x >= 25 &&
+        p.x <= 415 &&
+        Number.isFinite(p.y) &&
+        p.y >= 100 &&
+        p.y <= 310,
+    )
+  )
+    return false;
+  if (!s.results.every((r) => validLayout(r.layout, r.bouquet.length)))
+    return false;
   return true;
+}
+
+export function migrateState(raw) {
+  if (raw && raw.schema === SCHEMA) return clone(raw);
+  if (!raw || raw.schema !== 1 || !validateV1(raw))
+    throw new Error("旧版存档校验未通过，不会覆盖原记录。");
+  const s = clone(raw);
+  s.schema = SCHEMA;
+  s.growth = freshGrowth();
+  s.results.forEach((r) => {
+    r.layout = makeLayout(r.bouquet.length);
+    r.shape = "自然散束";
+    award(s.growth, r);
+  });
+  s.growth.pendingLevel = null;
+  if (s.lastSummary) {
+    s.lastSummary.layout = makeLayout(s.lastSummary.bouquet.length);
+    s.lastSummary.shape = "自然散束";
+    s.growth.bestDayIncome = s.lastSummary.income;
+  }
+  s.orders = s.orders.map((o) => ({ ...o, minBranches: 3, maxBranches: 5 }));
+  s.layout = makeLayout(s.bouquet.length);
+  s.shape = "自然散束";
+  s.dayCapacity = s.orders.length;
+  s.dayTrafficRatio = 1;
+  s.store = { owned: ["D01"], placements: [{ id: "D01", x: 62, y: 267 }] };
+  s.ui = { view: raw.phase === "shop" ? "market" : null, returnView: null };
+  if (s.phase === "shop") s.phase = "result";
+  return s;
+}
+export function setBouquet(state, ids) {
+  if (
+    state.phase !== "arrange" ||
+    ids.length > state.orders[state.orderIndex].maxBranches
+  )
+    return state;
+  const n = clone(state);
+  n.bouquet = ids.slice();
+  const defaults = makeLayout(ids.length, n.shape);
+  n.layout = defaults.map((p, i) =>
+    i < state.layout.length && state.bouquet[i] === ids[i]
+      ? clone(state.layout[i])
+      : p,
+  );
+  return n;
+}
+export function removeStem(state, index) {
+  if (
+    state.phase !== "arrange" ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= state.bouquet.length
+  )
+    return state;
+  const n = clone(state);
+  n.bouquet.splice(index, 1);
+  n.layout.splice(index, 1);
+  return n;
+}
+export function buyDecor(state, id) {
+  const d = byDecor(id);
+  if (
+    state.ui.view !== "market" ||
+    !d ||
+    state.store.owned.includes(id) ||
+    state.coins < d.price
+  )
+    return state;
+  const n = clone(state);
+  n.coins -= d.price;
+  n.store.owned.push(id);
+  return n;
+}
+export function placeDecor(state, id, x, y) {
+  if (state.ui.view !== "store" || !state.store.owned.includes(id))
+    return state;
+  const n = clone(state),
+    p = {
+      id,
+      x: clamp(Math.round(x / 4) * 4, 25, 415),
+      y: clamp(Math.round(y / 4) * 4, 100, 310),
+    },
+    index = n.store.placements.findIndex((p) => p.id === id);
+  if (index >= 0) n.store.placements[index] = p;
+  else n.store.placements.push(p);
+  return n;
 }

@@ -1,3 +1,5 @@
+import { makeLayout } from "../src/layout.js";
+import { freshState as freshV1 } from "../src/legacy.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { freshState, delivery } from "../src/game.js";
@@ -27,6 +29,7 @@ test("new game saves then restores every mid-order field", async () => {
   let state = freshState();
   state.phase = "arrange";
   state.bouquet = ["F03", "F02", "F02"];
+  state.layout = makeLayout(3);
   state.wrap = "W02";
   await s.save(state);
   const recovered = await new SaveStore(a).load();
@@ -121,7 +124,12 @@ test("concurrent requests are serialized and latest state wins without losing ba
   await Promise.all([
     s.save(base),
     s.save({ ...base, phase: "reception" }),
-    s.save({ ...base, phase: "arrange", bouquet: ["F03"] }),
+    s.save({
+      ...base,
+      phase: "arrange",
+      bouquet: ["F03"],
+      layout: makeLayout(1),
+    }),
   ]);
   const restored = await new SaveStore(a).load();
   assert.equal(restored.state.phase, "arrange");
@@ -146,7 +154,8 @@ test("completed delivery resumes without a second award", async () => {
   const state = {
     ...freshState(),
     phase: "arrange",
-    bouquet: ["F04", "F02", "F02"],
+    bouquet: ["F04", "F04", "F03", "F03", "F05", "F02"],
+    layout: makeLayout(6),
   };
   const completed = delivery(state);
   const a = adapter(),
@@ -154,7 +163,7 @@ test("completed delivery resumes without a second award", async () => {
   await s.load();
   await s.save(completed);
   const restored = (await new SaveStore(a).load()).state;
-  assert.equal(restored.coins, 43);
+  assert.equal(restored.coins, 63);
   assert.equal(delivery(restored), restored);
 });
 test("SDK/version gating rejects unknown, old and incomplete clients", async () => {
@@ -209,10 +218,27 @@ test("success without documented acknowledgement is not accepted", async () => {
 test("newer business schema blocks fallback to an older valid snapshot", async () => {
   const a = adapter();
   a.map.set(KEYS[0], pack(freshState(), 1));
-  a.map.set(KEYS[1], pack({ ...freshState(), schema: 2 }, 2));
+  a.map.set(KEYS[1], pack({ ...freshState(), schema: 3 }, 2));
   const original = Array.from(a.map.entries());
   const s = new SaveStore(a);
   await assert.rejects(s.load(), /其他版本/);
   await assert.rejects(s.save(freshState()));
   assert.deepEqual(Array.from(a.map.entries()), original);
+});
+
+test("loading a real V1 snapshot migrates once and keeps an original recovery slot", async () => {
+  const a = adapter(),
+    old = freshV1();
+  old.coins = 178;
+  a.map.set(KEYS[0], pack(old, 7));
+  const s = new SaveStore(a);
+  const loaded = await s.load();
+  assert.equal(loaded.migrated, true);
+  assert.equal(loaded.state.schema, 2);
+  assert.equal(loaded.state.coins, 178);
+  await s.save(loaded.state);
+  assert.equal(JSON.parse(JSON.parse(a.map.get(KEYS[0])).payload).schema, 1);
+  const current = await new SaveStore(a).load();
+  assert.equal(current.migrated, false);
+  assert.equal(current.state.coins, 178);
 });

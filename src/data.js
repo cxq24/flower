@@ -372,3 +372,174 @@ export const REVIEWS = {
 };
 export const byFlower = (id) => FLOWERS.find((x) => x.id === id);
 export const byWrap = (id) => WRAPS.find((x) => x.id === id);
+
+// V1.1 catalogue additions; IDs remain stable across saved games.
+const extraFlowers = [
+  ["F17", "白百合", 11, ["白"], ["祝福", "体面"], ["体面", "淡"], true],
+  ["F18", "非洲菊", 7, ["橙"], ["打气", "明朗"], ["热闹"]],
+  ["F19", "粉芍药", 13, ["粉"], ["珍重", "祝福"], ["体面"]],
+  ["F20", "蓝飞燕草", 8, ["蓝"], ["冷静", "长久"], ["冷", "淡"]],
+  ["F21", "紫罗兰", 8, ["紫"], ["诚实", "记得"], ["复古", "冷"]],
+  ["F22", "金鱼草", 7, ["粉", "白"], ["祝福", "坦诚"], ["淡", "体面"]],
+  ["F23", "黄小苍兰", 9, ["黄"], ["清新", "感谢"], ["热闹", "淡"], true],
+  ["F24", "风铃草", 9, ["紫"], ["感谢", "陪伴"], ["淡", "复古"]],
+  ["F25", "白马蹄莲", 12, ["白"], ["体面", "珍重"], ["冷", "体面"]],
+  ["F26", "粉洋牡丹", 12, ["粉"], ["给自己", "幸福"], ["淡", "体面"]],
+  ["F27", "火焰兰", 10, ["橙"], ["打气", "热烈爱意"], ["热闹"], true, true],
+  ["F28", "银叶菊", 5, ["银"], ["衬叶", "清新"], ["冷", "复古"]],
+  ["F29", "蕾丝花", 6, ["白"], ["点缀", "陪伴"], ["淡"]],
+  ["F30", "红豆果枝", 7, ["红"], ["祝福", "团聚"], ["复古", "热闹"]],
+];
+extraFlowers.forEach(
+  ([
+    id,
+    name,
+    price,
+    colors,
+    meanings,
+    tags,
+    pollen = false,
+    romantic = false,
+  ]) =>
+    FLOWERS.push({
+      id,
+      name,
+      price,
+      colors,
+      meanings,
+      tags,
+      pollen,
+      romantic,
+      initial: false,
+      main: !["F28", "F29", "F30"].includes(id),
+      cold: false,
+    }),
+);
+const extraWraps = [
+  ["W07", "雾蓝棉纸", 5, "蓝", ["冷", "淡"], "#a5beca"],
+  ["W08", "杏色纱纸", 5, "米", ["淡", "体面"], "#e2c9ac"],
+  ["W09", "薰衣草纸", 6, "紫", ["复古", "淡"], "#bfb2cf"],
+  ["W10", "橄榄绿纸", 5, "绿", ["复古", "冷"], "#899d75"],
+  ["W11", "浅黄云纹纸", 5, "黄", ["热闹", "淡"], "#e6d28d"],
+  ["W12", "烟粉褶皱纸", 6, "粉", ["体面", "热闹"], "#c79b9e"],
+];
+extraWraps.forEach(([id, name, price, color, tags, hex]) =>
+  WRAPS.push({ id, name, price, colors: [color], tags, hex, initial: false }),
+);
+FLOWERS.slice(16).forEach((f, i) =>
+  UPGRADES.push({ id: f.id, price: 32 + i * 3 }),
+);
+WRAPS.slice(6).forEach((w, i) =>
+  UPGRADES.push({ id: w.id, price: 24 + i * 4 }),
+);
+export const DECOR = [
+  {
+    id: "D01",
+    name: "门边绿植",
+    price: 0,
+    type: "plant",
+    x: 62,
+    y: 267,
+    description: "第一盆绿意，开店就送。",
+  },
+  {
+    id: "D02",
+    name: "花语挂画",
+    price: 18,
+    type: "frame",
+    x: 181,
+    y: 161,
+    description: "给墙面留一句温柔的话。",
+  },
+  {
+    id: "D03",
+    name: "编织地毯",
+    price: 28,
+    type: "rug",
+    x: 227,
+    y: 304,
+    description: "门前多一块柔软的停留。",
+  },
+  {
+    id: "D04",
+    name: "暖光灯串",
+    price: 36,
+    type: "lights",
+    x: 201,
+    y: 117,
+    description: "让晚来的客人看见暖光。",
+  },
+  {
+    id: "D05",
+    name: "木质小椅",
+    price: 42,
+    type: "chair",
+    x: 346,
+    y: 273,
+    description: "给等花的人留个位置。",
+  },
+  {
+    id: "D06",
+    name: "玻璃花瓶",
+    price: 26,
+    type: "vase",
+    x: 207,
+    y: 229,
+    description: "把今天的花放在眼前。",
+  },
+  {
+    id: "D07",
+    name: "今日小黑板",
+    price: 35,
+    type: "sign",
+    x: 100,
+    y: 274,
+    description: "写下小店自己的营业心情。",
+  },
+  {
+    id: "D08",
+    name: "藤编花篮",
+    price: 38,
+    type: "basket",
+    x: 291,
+    y: 276,
+    description: "像从花市刚刚带回来。",
+  },
+  {
+    id: "D09",
+    name: "圆面挂钟",
+    price: 46,
+    type: "clock",
+    x: 290,
+    y: 157,
+    description: "花店有自己的慢时间。",
+  },
+  {
+    id: "D10",
+    name: "窗边花架",
+    price: 65,
+    type: "shelf",
+    x: 70,
+    y: 219,
+    description: "收藏更多季节的颜色。",
+  },
+  {
+    id: "D11",
+    name: "小猫摆件",
+    price: 52,
+    type: "cat",
+    x: 166,
+    y: 243,
+    description: "安静地陪你看店。",
+  },
+  {
+    id: "D12",
+    name: "花叶垂帘",
+    price: 58,
+    type: "garland",
+    x: 313,
+    y: 137,
+    description: "让叶子沿着窗框长下来。",
+  },
+];
+export const byDecor = (id) => DECOR.find((d) => d.id === id);

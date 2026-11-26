@@ -1,4 +1,4 @@
-import { validateState, clone, SCHEMA } from "./game.js";
+import { validateState, clone, SCHEMA, migrateState } from "./game.js";
 export const KEYS = ["florist.save.a", "florist.save.b"];
 export class SaveError extends Error {
   constructor(message, code = "storage") {
@@ -35,13 +35,23 @@ export function unpack(raw) {
   )
     throw new SaveError("存档校验未通过。");
   const state = JSON.parse(e.payload);
-  if (state && state.schema !== SCHEMA)
+  if (state && state.schema !== SCHEMA && state.schema !== 1)
     throw new SaveError(
       "游戏存档来自其他版本，请保留数据并更新工具。",
       "version",
     );
-  if (!validateState(state)) throw new SaveError("存档内容校验未通过。");
-  return { state, revision: e.revision };
+  let migrated;
+  try {
+    migrated = migrateState(state);
+  } catch (_) {
+    throw new SaveError("存档内容校验未通过。");
+  }
+  if (!validateState(migrated)) throw new SaveError("存档内容校验未通过。");
+  return {
+    state: migrated,
+    revision: e.revision,
+    migrated: state.schema !== SCHEMA,
+  };
 }
 export async function platformStorage(scope = window) {
   const xhs = scope.xhs,
@@ -174,6 +184,7 @@ export class SaveStore {
     return {
       state: clone(best.state),
       recovered: slots.some((s) => s.corrupt),
+      migrated: !!best.migrated,
     };
   }
   save(state) {

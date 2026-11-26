@@ -1,4 +1,5 @@
-import { byWrap } from "./data.js";
+import { makeLayout } from "./layout.js";
+import { byWrap, byFlower } from "./data.js";
 export const brandMark =
   '<span class="brand-mark"><svg aria-hidden="true" width="32" height="38" viewBox="0 0 32 38" fill="none"><path d="M16 18C-1-1 4 30 16 18C29 2 30 32 16 18C-2 13 28-3 16 18M16 18C18 24 17 30 13 36M16 28C9 21 5 26 16 28" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
 export const icon = (name, size = 20) => {
@@ -21,22 +22,27 @@ export const icon = (name, size = 20) => {
   };
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${name === "coin" || name === "clock" ? '<circle cx="12" cy="12" r="9"/>' : ""}<path d="${paths[name] || paths.leaf}"/></svg>`;
 };
-export function bouquetArt(ids, wrap = "W01", label = "你亲手搭配的花束") {
-  const color = byWrap(wrap)?.hex || "#d8b68d";
-  const slots = [
-    [-26, -22, -28],
-    [24, -16, 26],
-    [-16, -45, -12],
-    [17, -39, 12],
-    [0, -16, 0],
-  ];
+export function stemTransform(p) {
+  return `translate(${p.x} ${p.y}) rotate(${p.r}) scale(1.12) translate(-65 -56)`;
+}
+export function bouquetArt(
+  ids,
+  wrap = "W01",
+  label = "你亲手搭配的花束",
+  layout = null,
+  editable = false,
+  selected = -1,
+) {
+  const color = byWrap(wrap)?.hex || "#d8b68d",
+    positions =
+      layout && layout.length === ids.length ? layout : makeLayout(ids.length);
   const flowers = ids
-    .map((id, i) => {
-      const [dx, dy, r] = slots[i];
-      return `<g transform="translate(${180 + dx} ${225 + dy}) rotate(${r}) scale(1.05) translate(-65 -174)"><image href="./flowers/${id}.svg" xlink:href="./flowers/${id}.svg" width="130" height="190"/></g>`;
-    })
+    .map(
+      (id, i) =>
+        `<g class="bouquet-stem ${selected === i ? "stem-selected" : ""}" data-stem="${i}" transform="${stemTransform(positions[i])}" ${editable ? `tabindex="0" role="button" aria-label="调整第${i + 1}枝${byFlower(id).name}"` : ""}><image href="./flowers/${id}.svg" xlink:href="./flowers/${id}.svg" width="130" height="190"/>${editable ? '<circle class="stem-handle" cx="65" cy="56" r="19" fill="transparent" stroke="currentColor" stroke-dasharray="3 3"/>' : ""}</g>`,
+    )
     .join("");
-  return `<svg class="bouquet-art${ids.length ? "" : " empty-art"}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 360 330" role="img" aria-label="${label}"><ellipse cx="180" cy="312" rx="76" ry="8" fill="#2c4937" opacity=".06"/><path d="M78 139 173 118 281 143 227 296 156 299Z" fill="${color}" opacity=".72"/><path d="M87 143 172 130 267 145" stroke="#fff" opacity=".5" fill="none"/>${flowers}<path d="M78 143 182 212 281 143 226 298 157 298Z" fill="${color}"/><path d="M78 143 182 212 157 298M281 143 182 212 226 298" stroke="#574c3d" opacity=".13" fill="none"/><path d="M182 212 194 298" stroke="#fff" opacity=".2"/><path d="m129 233 103 1-5 14-94-1Z" fill="#476654"/><path d="M179 241Q139 212 144 236Q150 251 179 241Q211 216 216 235Q218 251 179 241" fill="none" stroke="#476654" stroke-width="6" stroke-linecap="round"/><path d="m180 240-19 29m20-27 15 25" stroke="#476654" stroke-width="6" stroke-linecap="round"/>${!ids.length ? '<path d="M161 97q19-24 38 0m-35-7 16-25 17 25" stroke="#a3b1a0" stroke-width="2" stroke-dasharray="4 5" fill="none"/><text x="180" y="127" text-anchor="middle" fill="#758071" font-size="13">等一束你的花</text>' : ""}</svg>`;
+  return `<svg class="bouquet-art ${editable ? "editable-bouquet" : ""}" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 360 360" role="${editable ? "group" : "img"}" aria-label="${label}"><defs><filter id="bouquet-shadow"><feDropShadow dx="0" dy="2" stdDeviation="2" flood-opacity=".1"/></filter></defs><ellipse cx="180" cy="343" rx="77" ry="8" fill="#2c4937" opacity=".07"/><path d="M68 170 176 142 292 170 230 329 144 329Z" fill="${color}" opacity=".7"/>${flowers}<g class="paper-front"><path d="M68 170 184 236 292 170 230 329 144 329Z" fill="${color}"/><path d="M68 170 184 236 144 329M292 170 184 236 230 329M184 236 195 329" stroke="#685a43" stroke-opacity=".16" fill="none"/><path d="m120 264 119 1-5 14-109-1Z" fill="#476654"/><path d="M181 271Q140 239 144 263Q149 281 181 271Q217 244 220 265Q219 284 181 271M181 273 163 300M182 273 202 300" fill="none" stroke="#476654" stroke-width="6" stroke-linecap="round"/></g>${!ids.length ? '<text x="180" y="110" text-anchor="middle" fill="#758071" font-size="14">从一枝花开始</text>' : ""}</svg>`;
 }
 export function portrait(index = 0) {
   const colors = ["#d7b9a7", "#b0bdb0", "#c7b5cb", "#b6c3d1", "#d7c08c"];
