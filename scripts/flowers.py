@@ -81,3 +81,59 @@ for n in range(17,31):
   for x,y in [(65,30),(62,55),(46,39),(91,54),(35,73),(75,78),(51,94)]:s+=f'<circle cx="{x}" cy="{y}" r="8" fill="#b66361"/><circle cx="{x-2}" cy="{y-2}" r="2" fill="#e4b0a1"/>'
  (root/f'F{n:02}.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 190">'+s+'</svg>')
 print('Created 14 additional original botanical illustrations (30 total).')
+
+# Additional original silhouettes for expanded cut-flower and foliage catalogue.
+for n in range(31,61):
+ s=stem()
+ if n in [31,54]:
+  for layer,(r,c) in enumerate([(32,'#d39baf' if n==31 else '#d98e65'),(24,'#e7b8c8' if n==31 else '#eab084'),(15,'#f2d1d9' if n==31 else '#f1c99d')]):s+=blossom(65,58,r,c,'#d5b56f',12)
+ elif n in [32,45,49,52,55,57]:
+  colors={32:'#b7a3cb',45:'#93abc9',49:'#a5a0c4',52:'#929fc1',55:'#b7a4c7',57:'#d7adbd'}
+  s+='<path d="M65 132L65 20M65 98L42 45M65 90L89 34" fill="none" stroke="#7e9b7d" stroke-width="2"/>'
+  for i in range(13):
+   x=65+(i%3-1)*(5+i%4*2);y=26+i*5
+   s+=blossom(x,y,6 if n!=45 else 9,colors[n],'#d4ba86',5)
+ elif n==33:
+  s+='<path d="M65 154Q42 31 89 24" fill="none" stroke="#7b947a" stroke-width="2"/>'
+  for x,y in [(65,39),(83,65),(52,78)]:
+   s+=blossom(x,y,21,'#f0d7df','#b77794',5)
+   s+=f'<path d="M{x-6} {y}Q{x} {y+18} {x+7} {y}Q{x} {y-6} {x-6} {y}" fill="#c28ba5"/>'
+ elif n in [34,40,41,44]:
+  c={34:'#ede6f2',40:'#e9b4c8',41:'#8fa9ce',44:'#b8a7ce'}[n]
+  s+=blossom(65,56,28,c,'#3f4c54' if n==34 else '#d6b35f',8 if n in [34,40] else 14)
+ elif n in [35,42]:
+  s+='<path d="M65 159 65 24" stroke="#7a9a7b" stroke-width="3"/>'
+  for i in range(5):s+=blossom(65+(i%2*2-1)*10,30+i*19,14,'#e0b0c5' if n==35 else '#bfabcd','#e1c494',5)
+ elif n in [36,43,46]:
+  for a in range(0,360,60):s+=f'<path d="M65 59Q40 44 65 16Q91 43 65 59" fill="{["#d99091","#e4bfd0","#fff8e0"][[36,43,46].index(n)]}" stroke="#bfa496" stroke-width=".5" transform="rotate({a} 65 59)"/>'
+  s+='<circle cx="65" cy="59" r="7" fill="#d4b360"/>'
+ elif n==37:
+  s+='<path d="M65 83Q23 63 34 35Q44 12 65 34Q91 10 98 37Q105 68 65 83" fill="#c68083"/><path d="M65 74 76 24" stroke="#d4bf70" stroke-width="6" stroke-linecap="round"/>'
+ elif n==38:
+  s+='<path d="M65 175 68 64" stroke="#7e9a7f" stroke-width="4"/><path d="M37 71 101 54 81 81Z" fill="#7e9e80"/><path d="M61 65 51 16 73 58 81 24 81 63 103 39 87 70" fill="#e3a06a"/><path d="M69 69 92 36 83 76" fill="#91a8c5"/>'
+ elif n==39:s+=blossom(65,56,29,'#e6b561','#ab7e44',16)
+ elif n in [47,48]:
+  for radius,c in [(29,'#deb7c5' if n==47 else '#e7e9d8'),(21,'#edcbd4' if n==47 else '#f3f2e5'),(13,'#f4dde1' if n==47 else '#fffaf0')]:s+=blossom(65,55,radius,c,'#cfba76',7)
+ elif n in [50,51,60]:
+  s='<path d="M65 175L65 28M65 121L35 62M65 94L94 41" stroke="#7a977b" stroke-width="2" fill="none"/>'
+  for j in range(9):
+   y=35+j*12
+   if n==60:s+=f'<path d="M65 {y} 38 {y-10}M65 {y} 94 {y-14}M50 {y-6} 42 {y-15}M80 {y-7} 88 {y-21}" stroke="#91a88a" stroke-width="1" fill="none"/>'
+   else:
+    rx,ry=(3,13) if n==50 else (9,12)
+    s+=f'<ellipse cx="{56-j%2*4}" cy="{y}" rx="{rx}" ry="{ry}" fill="#95ac8d" transform="rotate(-42 {56-j%2*4} {y})"/><ellipse cx="75" cy="{y-5}" rx="{rx}" ry="{ry}" fill="#7f9e80" transform="rotate(45 75 {y-5})"/>'
+ elif n==53:
+  s='<path d="M65 175L65 24M65 101 35 52M65 93 96 42" stroke="#83996d" stroke-width="2" fill="none"/>'
+  for i in range(25):s+=blossom(40+i%7*7,27+i//7*15+i%3*3,4,'#e8cc78','#c7a451',5)
+ elif n==56:
+  for a in range(0,360,30):s+=f'<path d="M65 74Q31 55 48 23Q69 33 65 74" fill="#ca9ba9" stroke="#ae8191" stroke-width=".7" transform="rotate({a} 65 58)"/>'
+  s+='<ellipse cx="65" cy="57" rx="17" ry="25" fill="#ead5ca"/><path d="M52 37v35m8-41v46m9-46v46m8-41v35" stroke="#beaaa1" stroke-width="1"/>'
+ elif n==58:
+  s+='<path d="M65 113 35 58M65 108 91 45" stroke="#879d7b" fill="none" stroke-width="2"/>'
+  for x,y in [(65,51),(35,58),(91,45)]:s+=blossom(x,y,15,'#ba96b6','#cbb16d',15)
+ else:
+  s+='<circle cx="65" cy="47" r="20" fill="#d6be6a"/><g fill="#c4a856">'
+  for x,y in [(58,39),(69,37),(77,47),(66,48),(55,51),(64,59),(73,57)]:s+=f'<circle cx="{x}" cy="{y}" r="2"/>'
+  s+='</g>'
+ (root/f'F{n:02}.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 130 190">'+s+'</svg>')
+print('Expanded catalogue artwork: 60 original SVGs.')

@@ -24,5 +24,5 @@ await build({
 await copyFile("index.html", "dist/index.html");
 await cp("public/flowers", "dist/flowers", { recursive: true });
 console.log(
-  "Built dist/: ES2017 / Chrome 61, classic external script, 30 bundled illustrations.",
+  "Built dist/: ES2017 / Chrome 61, classic external script, 60 bundled illustrations.",
 );

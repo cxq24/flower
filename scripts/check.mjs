@@ -34,7 +34,7 @@ async function scan(dir) {
   }
 }
 await scan("dist");
-assert.equal((await readdir("dist/flowers")).length, 30);
+assert.equal((await readdir("dist/flowers")).length, 60);
 console.log(
   `Package checks passed: ${count} files, ${bytes} uncompressed bytes. Official upload-page Skill validation remains required.`,
 );

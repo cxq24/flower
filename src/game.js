@@ -14,7 +14,7 @@ import {
 import { makeLayout, validLayout, SHAPES, clamp } from "./layout.js";
 import { freshGrowth, award, trafficFor, validGrowth } from "./progression.js";
 import { validateState as validateV1 } from "./legacy.js";
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 export const clone = (x) => JSON.parse(JSON.stringify(x));
 export function availableFlowers(state) {
   return FLOWERS.filter(
@@ -45,7 +45,7 @@ export function violations(order, bouquet, wrap) {
 export function legality(state) {
   const order = state.orders[state.orderIndex],
     min = order.minBranches || 5,
-    max = order.maxBranches || 9;
+    max = order.maxBranches || 18;
   if (state.bouquet.length < min)
     return `再选 ${min - state.bouquet.length} 枝就能交货`;
   if (state.bouquet.length > max) return `最多选择 ${max} 枝花`;
@@ -157,10 +157,10 @@ export function createOrders(day, rng = Math.random, count = 3) {
     if (day <= 2) copy.bans = copy.bans.slice(0, 1);
     copy.budget = Math.max(
       40,
-      copy.budget + 24 + (day >= 3 ? Math.floor(rng() * 9) - 4 : 0),
+      copy.budget + 65 + (day >= 3 ? Math.floor(rng() * 9) - 4 : 0),
     );
     copy.minBranches = 5;
-    copy.maxBranches = 9;
+    copy.maxBranches = 18;
     copy.name = NAMES[Math.floor(rng() * NAMES.length)];
     copy.look = LOOKS[Math.floor(rng() * LOOKS.length)];
     copy.key = `d${day}-o${i}`;
@@ -372,7 +372,7 @@ export function validateState(s) {
     return false;
   if (
     !Array.isArray(s.bouquet) ||
-    s.bouquet.length > 9 ||
+    s.bouquet.length > 18 ||
     !s.bouquet.every((id) => byFlower(id) && s.unlocked.includes(id)) ||
     !byWrap(s.wrap) ||
     !s.unlocked.includes(s.wrap) ||
@@ -400,7 +400,7 @@ export function validateState(s) {
         typeof r.review === "string" &&
         Array.isArray(r.bouquet) &&
         r.bouquet.length >= 3 &&
-        r.bouquet.length <= 9 &&
+        r.bouquet.length <= 18 &&
         r.bouquet.every(byFlower) &&
         byWrap(r.wrap),
     )
@@ -439,8 +439,12 @@ export function validateState(s) {
     return false;
   if (
     !s.ui ||
-    ![null, "store", "market", "atlas", "records"].includes(s.ui.view) ||
-    ![null, "store", "market", "atlas", "records"].includes(s.ui.returnView)
+    ![null, "lobby", "store", "market", "atlas", "records"].includes(
+      s.ui.view,
+    ) ||
+    ![null, "lobby", "store", "market", "atlas", "records"].includes(
+      s.ui.returnView,
+    )
   )
     return false;
   if (
@@ -455,7 +459,7 @@ export function validateState(s) {
         Number.isInteger(o.minBranches) &&
         Number.isInteger(o.maxBranches) &&
         o.minBranches >= 3 &&
-        o.maxBranches <= 9 &&
+        o.maxBranches <= 18 &&
         o.minBranches <= o.maxBranches,
     )
   )
@@ -488,10 +492,28 @@ export function validateState(s) {
 
 export function migrateState(raw) {
   if (raw && raw.schema === SCHEMA) return clone(raw);
+  if (raw && raw.schema === 2) {
+    const n = clone(raw);
+    n.schema = SCHEMA;
+    n.unlocked = Array.from(
+      new Set(
+        n.unlocked.concat(FLOWERS.filter((f) => f.initial).map((f) => f.id)),
+      ),
+    );
+    n.orders.forEach((o, i) => {
+      if (i >= n.orderIndex) o.maxBranches = Math.max(o.maxBranches, 18);
+    });
+    return n;
+  }
   if (!raw || raw.schema !== 1 || !validateV1(raw))
     throw new Error("旧版存档校验未通过，不会覆盖原记录。");
   const s = clone(raw);
   s.schema = SCHEMA;
+  s.unlocked = Array.from(
+    new Set(
+      s.unlocked.concat(FLOWERS.filter((f) => f.initial).map((f) => f.id)),
+    ),
+  );
   s.growth = freshGrowth();
   s.results.forEach((r) => {
     r.layout = makeLayout(r.bouquet.length);
@@ -569,5 +591,22 @@ export function placeDecor(state, id, x, y) {
     index = n.store.placements.findIndex((p) => p.id === id);
   if (index >= 0) n.store.placements[index] = p;
   else n.store.placements.push(p);
+  return n;
+}
+
+export function reorderStem(state, index, front = true) {
+  if (
+    !["arrange", "preview"].includes(state.phase) ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index >= state.bouquet.length
+  )
+    return state;
+  const n = clone(state),
+    id = n.bouquet.splice(index, 1)[0],
+    p = n.layout.splice(index, 1)[0],
+    target = front ? n.bouquet.length : 0;
+  n.bouquet.splice(target, 0, id);
+  n.layout.splice(target, 0, p);
   return n;
 }

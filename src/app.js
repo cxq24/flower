@@ -1,3 +1,4 @@
+import { knowledgeFor } from "./floriography.js";
 import {
   FLOWERS,
   WRAPS,
@@ -21,6 +22,7 @@ import {
   removeStem,
   buyDecor,
   placeDecor,
+  reorderStem,
 } from "./game.js";
 import { platformStorage, SaveStore, clientVersion } from "./storage.js";
 import { icon, bouquetArt, portrait, brandMark, stemTransform } from "./art.js";
@@ -56,6 +58,9 @@ let state,
   rankMessage = "",
   rankBusy = false,
   rankUnavailable = false;
+let infoFlowerId = null,
+  infoReturnFocus = null,
+  previousBodyOverflow = "";
 const demo = !!window.__FLORIST_DEMO__;
 const esc = (s) =>
   String(s).replace(
@@ -96,7 +101,7 @@ function status() {
   return `<div class="save-status ${saveIssue ? "save-failed" : ""}" role="status">${saveIssue ? icon("alert", 12) : pending ? '<span class="saving-dot"></span>' : icon("check", 12)}<span>${saveIssue ? "尚未保存" : pending ? "正在保存…" : "进度已保存"}</span></div>`;
 }
 function header() {
-  return `<header class="topbar"><div class="brand">${brandMark}<span>奇怪订单花店<small>Lv.${state.growth.level} · 第 ${state.day} 天 · 已接 ${state.results.length}/${state.orders.length} 单</small></span></div><div class="header-right">${money(state.coins)}${status()}</div></header>`;
+  return `<header class="topbar"><div class="brand">${!state.ui.view && ["reception", "arrange", "preview"].includes(state.phase) ? button("navigate-back", icon("back", 21), "header-back", `aria-label="${state.phase === "reception" ? "返回小店" : state.phase === "arrange" ? "返回客人" : "返回配花台"}"`) : brandMark}<span>奇怪订单花店<small>Lv.${state.growth.level} · 第 ${state.day} 天 · 已接 ${state.results.length}/${state.orders.length} 单</small></span></div><div class="header-right">${money(state.coins)}${status()}</div></header>`;
 }
 function notice() {
   return `${saveIssue ? `<aside class="save-banner" role="alert"><p>${esc(saveIssue)}</p>${button("retry-save", "重试保存", "small")}</aside>` : ""}${recovery ? `<aside class="recovery-banner" role="status">${esc(recovery)}</aside>` : ""}`;
@@ -109,7 +114,7 @@ function navLinks() {
   return `<nav class="home-links" aria-label="小店功能">${button("view-store", `${icon("bag", 18)} 我的小店`, "secondary")}${button("view-atlas", `${icon("leaf", 18)} 花语图鉴`, "secondary")}${button("view-records", `${icon("star", 18)} 经营记录`, "secondary")}</nav>`;
 }
 function home() {
-  return `<main class="home screen">${heading("一间小店，慢慢长成喜欢的样子", "今天，也好好开店。")}<div class="home-store">${storeArt(state)}<span class="store-caption">${facilitiesFor(state.growth.level).slice(-1)[0].name} · ${state.store.placements.length} 件装饰</span></div>${growthBar()}<div class="day-slip"><span class="slip-number">${state.orders.length}</span><div><strong>今天预计 ${state.orders.length} 位客人</strong><p>接待能力 ${state.dayCapacity} 位${state.dayTrafficRatio < 1 ? " · 口碑影响了今日客流" : " · 随时退出，下次接着营业"}</p></div></div><div class="home-bottom">${button("open", `把门打开 ${icon("arrow")}`)}${navLinks()}</div></main>`;
+  return `<main class="home screen">${heading("一间小店，慢慢长成喜欢的样子", "今天，也好好开店。")}<div class="home-store">${storeArt(state)}<span class="store-caption">${facilitiesFor(state.growth.level).slice(-1)[0].name} · ${state.store.placements.length} 件装饰</span></div>${growthBar()}<div class="day-slip"><span class="slip-number">${state.orders.length}</span><div><strong>今天预计 ${state.orders.length} 位客人</strong><p>接待能力 ${state.dayCapacity} 位${state.dayTrafficRatio < 1 ? " · 口碑影响了今日客流" : " · 随时退出，下次接着营业"}</p></div></div><div class="home-bottom">${button(state.phase === "home" ? "open" : "resume", state.phase === "home" ? `把门打开 ${icon("arrow")}` : `继续第 ${state.orderIndex + 1} 位客人的订单 ${icon("arrow")}`)}${navLinks()}</div></main>`;
 }
 function rules(o, compact = false) {
   return `<div class="order-rules ${compact ? "compact" : ""}"><div class="rule"><span>场合</span><strong>${esc(o.occasion)}</strong></div><div class="rule"><span>气质</span><strong>${esc(o.mood)}</strong></div><div class="rule wide"><span>禁忌</span><strong>${o.bans.length ? o.bans.map((b) => `<span class="ban">${esc(b)}</span>`).join("") : "没有特别禁忌"}</strong></div>${!compact ? `<div class="rule wide budget-rule"><span>预算 <small>含包装，不扣你的金币</small></span><strong>${money(o.budget)}</strong></div>` : ""}</div>`;
@@ -139,20 +144,29 @@ function wrapShelf() {
     )
     .join("")}</div>`;
 }
+function layerList(compact = false) {
+  return `<div class="${compact ? "picked" : "flower-layers"}" role="group" aria-label="花枝选择列表">${state.bouquet.length ? state.bouquet.map((id, i) => `<div class="picked-entry"><button class="picked-flower ${selectedStem === i ? "selected" : ""}" data-action="select-stem" data-index="${i}" aria-pressed="${selectedStem === i}" aria-label="选择第${i + 1}枝${byFlower(id).name}"><span>${i + 1}. ${byFlower(id).name}</span></button>${compact ? `<button class="remove-stem" data-action="remove" data-index="${i}" aria-label="移除第${i + 1}枝${byFlower(id).name}">${icon("minus", 12)}</button>` : ""}</div>`).join("") : '<span class="picked-empty">点花图看资料，加减号选花。</span>'}</div>`;
+}
+function layerActions(compact = false) {
+  const i = selectedStem;
+  return `<div class="${compact ? "stage-layer-controls" : "layer-actions"}"><span>${i >= 0 && i < state.bouquet.length ? `已选第 ${i + 1} 枝 · ${byFlower(state.bouquet[i]).name}` : "先点花枝名字选中"}</span>${button("front", "置于最前", "small", i < 0 ? "disabled" : "")}${button("back", "置于最后", "small", i < 0 ? "disabled" : "")}</div>`;
+}
 function arrange() {
   const o = state.orders[state.orderIndex],
     cost = total(state.bouquet, state.wrap),
     bad = violations(o, state.bouquet, state.wrap),
     invalid = legality(state),
     over = cost > o.budget;
-  return `<main class="arrange screen"><section class="compact-note" aria-label="订单要求"><div class="compact-top"><strong>${esc(o.name)}的订单</strong><span>${state.orderIndex + 1} / ${state.orders.length}</span></div>${rules(o, true)}</section><section class="arrange-stage" aria-label="配花预览"><div class="budget ${over ? "over" : ""}"><span>总价 / 预算</span><strong>${cost}<small> / ${o.budget}</small></strong><div class="budget-track"><i style="width:${Math.min(100, (cost / o.budget) * 100)}%"></i></div><small>含包装 · 不扣金币</small></div>${bouquetArt(state.bouquet, state.wrap, "当前花束", state.layout)}<span class="bouquet-count">${state.bouquet.length} / ${maxBranches()} 枝</span></section><div class="picked" aria-label="已选花枝">${state.bouquet.length ? state.bouquet.map((id, i) => `<button class="picked-flower" data-action="remove" data-index="${i}" aria-label="移除第${i + 1}枝${byFlower(id).name}"><span>${byFlower(id).name}</span>${icon("minus", 12)}</button>`).join("") : '<span class="picked-empty">花材下方可加减，点花图学习花语。</span>'}</div><div class="arrange-message ${over ? "warning" : bad.length ? "caution" : ""}" role="status">${over ? `超预算 ${cost - o.budget} 金币，请减一点` : bad.length ? `未满足：${bad.map(esc).join("、")}，仍可交货` : invalid || "配好了。去看看成品，还能调整位置。"}</div><section class="shelf"><div class="shelf-tabs" role="tablist" aria-label="货架分类"><button id="tab-flowers" role="tab" aria-selected="${shelf === "flowers"}" aria-controls="shelf-panel" data-action="shelf" data-tab="flowers">花材 <small>${FLOWERS.filter((f) => state.unlocked.includes(f.id)).length}</small></button><button id="tab-wraps" role="tab" aria-selected="${shelf === "wraps"}" aria-controls="shelf-panel" data-action="shelf" data-tab="wraps">包装 <small>${WRAPS.filter((w) => state.unlocked.includes(w.id)).length}</small></button><button class="atlas-shortcut" data-action="view-atlas">花语图鉴</button></div><div class="shelf-content" id="shelf-panel" role="tabpanel" aria-labelledby="tab-${shelf}">${shelf === "flowers" ? flowerShelf() : wrapShelf()}</div></section><footer class="arrange-footer">${button("clear", `${icon("trash", 17)} 重配`, "secondary", state.bouquet.length ? "" : "disabled")}${button("preview", `看看成品 ${icon("arrow", 18)}`, "primary", invalid || locked() ? "disabled" : "")}<p>${invalid || "满束之后，还可以亲手摆一摆。"}</p></footer></main>`;
+  return `<main class="arrange screen"><section class="compact-note" aria-label="订单要求"><div class="compact-top"><strong>${esc(o.name)}的订单</strong><span>${state.orderIndex + 1} / ${state.orders.length}</span></div>${rules(o, true)}</section><section class="arrange-stage" aria-label="配花预览"><div class="budget ${over ? "over" : ""}"><span>总价 / 预算</span><strong>${cost}<small> / ${o.budget}</small></strong><div class="budget-track"><i style="width:${Math.min(100, (cost / o.budget) * 100)}%"></i></div><small>含包装 · 不扣金币</small></div>${bouquetArt(state.bouquet, state.wrap, "可直接拖动的当前花束", state.layout, true, selectedStem)}${state.bouquet.length ? layerActions(true) : ""}<span class="bouquet-count">${state.bouquet.length} / ${maxBranches()} 枝</span></section>${layerList(true)}<div class="arrange-message ${over ? "warning" : bad.length ? "caution" : ""}" role="status">${over ? `超预算 ${cost - o.budget} 金币，请减一点` : bad.length ? `未满足：${bad.map(esc).join("、")}，仍可交货` : invalid || "配好了。去看看成品，还能调整位置。"}</div><section class="shelf"><div class="shelf-tabs" role="tablist" aria-label="货架分类"><button id="tab-flowers" role="tab" aria-selected="${shelf === "flowers"}" aria-controls="shelf-panel" data-action="shelf" data-tab="flowers">花材 <small>${FLOWERS.filter((f) => state.unlocked.includes(f.id)).length}</small></button><button id="tab-wraps" role="tab" aria-selected="${shelf === "wraps"}" aria-controls="shelf-panel" data-action="shelf" data-tab="wraps">包装 <small>${WRAPS.filter((w) => state.unlocked.includes(w.id)).length}</small></button><button class="atlas-shortcut" data-action="view-atlas">花语图鉴</button></div><div class="shelf-content" id="shelf-panel" role="tabpanel" aria-labelledby="tab-${shelf}">${shelf === "flowers" ? flowerShelf() : wrapShelf()}</div></section><footer class="arrange-footer">${button("clear", `${icon("trash", 17)} 重配`, "secondary", state.bouquet.length ? "" : "disabled")}${button("preview", `看看成品 ${icon("arrow", 18)}`, "primary", invalid || locked() ? "disabled" : "")}<p>${invalid || "满束之后，还可以亲手摆一摆。"}</p></footer></main>`;
 }
 function preview() {
+  if (selectedStem < 0 || selectedStem >= state.bouquet.length)
+    selectedStem = state.bouquet.length - 1;
   const index =
     selectedStem >= 0 && selectedStem < state.bouquet.length
       ? selectedStem
       : state.bouquet.length - 1;
-  return `<main class="preview screen">${heading("交货前，再看一眼", "这一束，由你定。", "拖动花朵调整位置，点选后可微调角度和前后。")}<div class="shape-controls" role="group" aria-label="花束束型">${SHAPES.map((x) => button("shape", x, "chip", `data-shape="${x}" aria-pressed="${state.shape === x}"`)).join("")}</div><div class="full-bouquet">${bouquetArt(state.bouquet, state.wrap, "可拖动调整位置的花束", state.layout, true, index)}</div><div class="stem-editor"><span>${index >= 0 ? `正在调整：第 ${index + 1} 枝 ${byFlower(state.bouquet[index]).name}` : "选一枝花再微调"}</span><div>${button("stem-left", "←", "icon-button", 'aria-label="花枝向左"')}${button("stem-right", "→", "icon-button", 'aria-label="花枝向右"')}${button("stem-up", "↑", "icon-button", 'aria-label="花枝向上"')}${button("stem-down", "↓", "icon-button", 'aria-label="花枝向下"')}${button("rotate-left", "↶", "icon-button", 'aria-label="花枝逆时针旋转"')}${button("rotate-right", "↷", "icon-button", 'aria-label="花枝顺时针旋转"')}${button("front", "置前", "small")}${button("back", "置后", "small")}</div></div><div class="preview-actions">${button("back-arrange", "继续选花", "secondary")}${button("deliver", `确认交货 ${icon("arrow", 18)}`, "primary", legality(state) || locked() ? "disabled" : "")}</div><p class="quiet">位置会随花束保存 · 摆放不影响订单评分</p></main>`;
+  return `<main class="preview screen">${heading("交货前，再看一眼", "这一束，由你定。", "拖动花朵调整位置，点名字也能选中被挡住的花，再置于最前。")}<div class="shape-controls" role="group" aria-label="花束束型">${SHAPES.map((x) => button("shape", x, "chip", `data-shape="${x}" aria-pressed="${state.shape === x}"`)).join("")}</div><div class="full-bouquet">${bouquetArt(state.bouquet, state.wrap, "可拖动调整位置的花束", state.layout, true, index)}</div>${layerList()}${layerActions()}<div class="stem-editor"><span>${index >= 0 ? `正在调整：第 ${index + 1} 枝 ${byFlower(state.bouquet[index]).name}` : "选一枝花再微调"}</span><div>${button("stem-left", "←", "icon-button", 'aria-label="花枝向左"')}${button("stem-right", "→", "icon-button", 'aria-label="花枝向右"')}${button("stem-up", "↑", "icon-button", 'aria-label="花枝向上"')}${button("stem-down", "↓", "icon-button", 'aria-label="花枝向下"')}${button("rotate-left", "↶", "icon-button", 'aria-label="花枝逆时针旋转"')}${button("rotate-right", "↷", "icon-button", 'aria-label="花枝顺时针旋转"')}</div></div><div class="preview-actions">${button("back-arrange", "继续选花", "secondary")}${button("deliver", `确认交货 ${icon("arrow", 18)}`, "primary", legality(state) || locked() ? "disabled" : "")}</div><p class="quiet">位置会随花束保存 · 摆放不影响订单评分</p></main>`;
 }
 function breakdown(r) {
   return `<details class="score-details"><summary>为什么是 ${r.stars} 星？${r.points} / 100 分</summary>${[
@@ -233,9 +247,40 @@ function market() {
     })
     .join("")}</div></main>`;
 }
+function flowerReference(f) {
+  const k = knowledgeFor(f.id);
+  return `<div class="flower-reference"><p class="reference-label">资料中的花语</p><p class="atlas-meaning">${k.meanings.length ? k.meanings.map(esc).join(" · ") : "暂不作统一花语结论"}</p><p class="reference-note">${esc(k.note)}</p><dl><dt>游戏表达</dt><dd>${f.meanings.map(esc).join("、")}</dd><dt>气质</dt><dd>${f.tags.join("、")}</dd><dt>颜色</dt><dd>${f.colors.join("、")}</dd><dt>属性</dt><dd>${f.main ? "主花" : "衬花 / 叶材"} · ${f.pollen ? "有花粉标签" : "无花粉标签"}${f.romantic ? " · 浪漫强烈" : ""}</dd><dt>价格</dt><dd>${f.price} 金币 / 枝</dd></dl><p class="reference-note">游戏表达、气质与花粉标签用于订单评分，不是现实赠花或过敏判断。</p>${k.sources.length ? `<details class="reference-sources"><summary>资料出处 · 已核对</summary>${k.sources.map((x) => `<p>${esc(x.name)}</p>`).join("")}<small>核对日期 ${k.checked} · 不同文化和历史语境可能有差异。</small></details>` : ""}</div>`;
+}
+function mountFlowerInfo() {
+  if (!infoFlowerId || document.getElementById("flower-info-overlay")) return;
+  const f = byFlower(infoFlowerId);
+  if (!f) return;
+  const overlay = document.createElement("div");
+  overlay.id = "flower-info-overlay";
+  overlay.className = "flower-info-overlay";
+  overlay.innerHTML = `<section class="flower-info-dialog" role="dialog" aria-modal="true" aria-labelledby="flower-info-title"><div class="flower-info-heading"><img src="./flowers/${f.id}.svg" alt=""><div><p class="eyebrow">花材小札</p><h2 id="flower-info-title">${f.name}</h2></div>${button("close-info", "×", "info-close", 'aria-label="关闭花材资料"')}</div><div class="flower-info-scroll">${flowerReference(f)}</div></section>`;
+  root.appendChild(overlay);
+  overlay.querySelector("button").focus({ preventScroll: true });
+}
+function showFlowerInfo(id) {
+  if (!byFlower(id)) return;
+  infoReturnFocus = document.activeElement;
+  infoFlowerId = id;
+  previousBodyOverflow = document.body.style.overflow;
+  document.body.style.overflow = "hidden";
+  mountFlowerInfo();
+}
+function closeFlowerInfo() {
+  infoFlowerId = null;
+  document.getElementById("flower-info-overlay")?.remove();
+  document.body.style.overflow = previousBodyOverflow;
+  if (infoReturnFocus && infoReturnFocus.isConnected)
+    infoReturnFocus.focus({ preventScroll: true });
+  infoReturnFocus = null;
+}
 function atlas() {
   const f = byFlower(atlasId) || FLOWERS[0];
-  return `<main class="atlas screen">${viewBack()}${heading("认识花，才更懂心意", "每一朵，都有话说。")}<article class="atlas-detail"><img src="./flowers/${f.id}.svg" alt="${f.name}原创插画"><div><h2>${f.name}</h2><p class="atlas-meaning">${f.meanings.join(" · ")}</p><dl><dt>气质</dt><dd>${f.tags.join("、")}</dd><dt>颜色</dt><dd>${f.colors.join("、")}</dd><dt>属性</dt><dd>${f.main ? "主花" : "衬花 / 叶材"} · ${f.pollen ? "有花粉" : "无花粉标签"}${f.romantic ? " · 浪漫强烈" : ""}</dd><dt>价格</dt><dd>${f.price} 金币 / 枝</dd></dl><small>${state.unlocked.includes(f.id) ? "已收集" : `尚未收集，可在花市解锁`}</small></div></article><p class="atlas-note">花语、气质与花粉标签为本游戏采用的设定。主花参与场合判断，包装颜色也计入禁忌。</p><div class="atlas-grid">${FLOWERS.map((x) => `<button data-action="atlas-flower" data-id="${x.id}" class="${f.id === x.id ? "selected" : ""}" aria-pressed="${f.id === x.id}"><img src="./flowers/${x.id}.svg" alt=""><strong>${x.name}</strong><small>${state.unlocked.includes(x.id) ? "已收集" : "待解锁"}</small></button>`).join("")}</div></main>`;
+  return `<main class="atlas screen">${viewBack()}${heading("认识花，也认识它的来历", "每一朵，都有话说。")}<article class="atlas-detail"><img src="./flowers/${f.id}.svg" alt="${f.name}原创插画"><div><h2>${f.name}</h2><small>${state.unlocked.includes(f.id) ? "已收集" : "可在花市解锁"}</small></div></article>${flowerReference(f)}<div class="atlas-grid">${FLOWERS.map((x) => `<button data-action="atlas-flower" data-id="${x.id}" class="${f.id === x.id ? "selected" : ""}" aria-pressed="${f.id === x.id}"><img src="./flowers/${x.id}.svg" alt=""><strong>${x.name}</strong><small>${state.unlocked.includes(x.id) ? "已收集" : "待解锁"}</small></button>`).join("")}</div></main>`;
 }
 function records() {
   const g = state.growth;
@@ -275,12 +320,14 @@ function render(focus = false) {
     scroll = old ? old.scrollTop : 0,
     active = document.activeElement,
     action = active && active.dataset.action,
-    id = active && active.dataset.id;
+    id = active && active.dataset.id,
+    activeIndex = active && active.dataset.index;
   const pageChanged = renderedPage !== page;
   root.classList.toggle("phase-enter", pageChanged);
   renderedPage = page;
   const views = {
     home,
+    lobby: home,
     reception,
     arrange,
     preview,
@@ -304,10 +351,14 @@ function render(focus = false) {
     if (h) h.focus({ preventScroll: true });
   } else if (action) {
     const target = Array.from(root.querySelectorAll("[data-action]")).find(
-      (el) => el.dataset.action === action && el.dataset.id === id,
+      (el) =>
+        el.dataset.action === action &&
+        el.dataset.id === id &&
+        el.dataset.index === activeIndex,
     );
     if (target && !target.disabled) target.focus({ preventScroll: true });
   }
+  if (infoFlowerId) mountFlowerInfo();
   clearTimeout(feedbackTimer);
   // Feedback is deliberately user-paced so scoring explanations stay readable.
 }
@@ -342,6 +393,11 @@ function openView(view) {
   return commit(n, true);
 }
 async function dispatch(action, data = {}) {
+  if (action === "close-info") {
+    closeFlowerInfo();
+    return;
+  }
+  if (infoFlowerId) return;
   if (!state || busy || grab) return;
   if (action === "retry-save") {
     await persist(clone(state));
@@ -357,7 +413,10 @@ async function dispatch(action, data = {}) {
   if (action === "back-view") {
     n = clone(state);
     n.ui.view = state.ui.view === "market" ? "store" : state.ui.returnView;
-    n.ui.returnView = null;
+    n.ui.returnView =
+      n.ui.view === "store" && !["home", "result"].includes(state.phase)
+        ? "lobby"
+        : null;
     return commit(n, true);
   }
   if (action === "ack-level") {
@@ -366,8 +425,8 @@ async function dispatch(action, data = {}) {
     return commit(n, true);
   }
   if (action === "info") {
-    atlasId = data.id;
-    return openView("atlas");
+    showFlowerInfo(data.id);
+    return;
   }
   if (action === "atlas-flower") {
     atlasId = data.id;
@@ -445,7 +504,7 @@ async function dispatch(action, data = {}) {
       "back",
     ].includes(action)
   ) {
-    if (state.phase !== "preview") return;
+    if (!["arrange", "preview"].includes(state.phase)) return;
     const i =
       selectedStem >= 0 && selectedStem < state.bouquet.length
         ? selectedStem
@@ -453,12 +512,8 @@ async function dispatch(action, data = {}) {
     if (i < 0) return;
     n = clone(state);
     if (action === "front" || action === "back") {
-      const id = n.bouquet.splice(i, 1)[0],
-        p = n.layout.splice(i, 1)[0];
-      const index = action === "front" ? n.bouquet.length : 0;
-      n.bouquet.splice(index, 0, id);
-      n.layout.splice(index, 0, p);
-      selectedStem = index;
+      n = reorderStem(state, i, action === "front");
+      selectedStem = action === "front" ? n.bouquet.length - 1 : 0;
     } else {
       const p = n.layout[i];
       p.x = clamp(
@@ -481,6 +536,25 @@ async function dispatch(action, data = {}) {
     }
     return commit(n);
   }
+  if (action === "select-stem") {
+    const index = Number(data.index);
+    if (!Number.isInteger(index) || index < 0 || index >= state.bouquet.length)
+      return;
+    selectedStem = index;
+    render();
+    return;
+  }
+  if (action === "navigate-back") {
+    if (state.phase === "reception") return openView("lobby");
+    n = clone(state);
+    n.phase = state.phase === "preview" ? "arrange" : "reception";
+    return commit(n, true);
+  }
+  if (action === "resume") {
+    n = clone(state);
+    n.ui = { view: null, returnView: null };
+    return commit(n, true);
+  }
   switch (action) {
     case "open":
       n = clone(state);
@@ -499,13 +573,16 @@ async function dispatch(action, data = {}) {
       const f = byFlower(data.id);
       if (!f || !state.unlocked.includes(f.id) || (f.cold && !state.fridge))
         return;
+      selectedStem = state.bouquet.length;
       return commit(setBouquet(state, state.bouquet.concat(data.id)));
     }
     case "subtract": {
       const i = state.bouquet.lastIndexOf(data.id);
+      selectedStem = -1;
       return commit(removeStem(state, i));
     }
     case "remove":
+      selectedStem = -1;
       return commit(removeStem(state, Number(data.index)));
     case "wrap":
       if (
@@ -519,6 +596,7 @@ async function dispatch(action, data = {}) {
       return commit(n);
     case "clear":
       if (state.phase !== "arrange") return;
+      selectedStem = -1;
       return commit(setBouquet(state, []));
     case "shelf":
       shelf = data.tab === "wraps" ? "wraps" : "flowers";
@@ -561,6 +639,10 @@ async function dispatch(action, data = {}) {
   }
 }
 root.addEventListener("click", (e) => {
+  if (e.target.id === "flower-info-overlay") {
+    closeFlowerInfo();
+    return;
+  }
   const b = e.target.closest("button[data-action]");
   if (!b || b.disabled) return;
   if (b.dataset.action === "boot") {
@@ -571,9 +653,21 @@ root.addEventListener("click", (e) => {
 });
 root.addEventListener("keydown", (e) => {
   const dialog = root.querySelector('[role="dialog"]');
-  if (dialog && e.key === "Tab") {
+  if (dialog && infoFlowerId && e.key === "Escape") {
     e.preventDefault();
-    dialog.querySelector("button").focus();
+    closeFlowerInfo();
+    return;
+  }
+  if (dialog && e.key === "Tab") {
+    const items = Array.from(
+      dialog.querySelectorAll('button:not(:disabled),summary,[tabindex="0"]'),
+    );
+    if (items.length) {
+      const index = items.indexOf(document.activeElement),
+        next = (index + (e.shiftKey ? -1 : 1) + items.length) % items.length;
+      e.preventDefault();
+      items[next].focus();
+    }
     return;
   }
   const tab = e.target.closest('.shelf-tabs [role="tab"]');
@@ -610,7 +704,14 @@ function svgPoint(svg, e) {
   return p.matrixTransform(svg.getScreenCTM().inverse());
 }
 root.addEventListener("pointerdown", (e) => {
-  if (!state || locked() || state.growth.pendingLevel || e.button > 0) return;
+  if (
+    !state ||
+    infoFlowerId ||
+    locked() ||
+    state.growth.pendingLevel ||
+    e.button > 0
+  )
+    return;
   const stem = e.target.closest(".editable-bouquet [data-stem]"),
     decor = e.target.closest(".editing-store [data-decor]");
   if (!stem && !decor) return;
@@ -688,7 +789,7 @@ root.addEventListener("pointerup", finishDrag);
 root.addEventListener("pointercancel", finishDrag);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) clearTimeout(feedbackTimer);
-  else if (state) render();
+  else if (state && !infoFlowerId) render();
 });
 async function applySafeArea() {
   root.style.setProperty("--viewport-height", `${window.innerHeight}px`);
@@ -729,7 +830,7 @@ async function boot() {
     state = saved.state || freshState();
     if (!saved.state || saved.migrated) await store.save(state);
     if (saved.migrated)
-      recovery = "旧版进度已保留。新订单与成长机制从这里继续。";
+      recovery = "旧版进度已保留，新增开店花材已补齐。新订单可搭配更多花枝。";
     else if (saved.recovered) recovery = "已从上一份有效记录恢复进度。";
     render();
     applySafeArea();

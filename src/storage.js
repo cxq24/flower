@@ -35,7 +35,12 @@ export function unpack(raw) {
   )
     throw new SaveError("存档校验未通过。");
   const state = JSON.parse(e.payload);
-  if (state && state.schema !== SCHEMA && state.schema !== 1)
+  if (
+    state &&
+    state.schema !== SCHEMA &&
+    state.schema !== 1 &&
+    state.schema !== 2
+  )
     throw new SaveError(
       "游戏存档来自其他版本，请保留数据并更新工具。",
       "version",

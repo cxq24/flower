@@ -36,7 +36,26 @@ export function makeLayout(count, shape = "自然散束") {
   ];
   const points =
     shape === "圆形花束" ? round : shape === "高低错落" ? tall : natural;
-  return points.slice(0, count).map(([x, y, r]) => ({ x, y, r }));
+  const result = points
+    .slice(0, Math.min(count, points.length))
+    .map(([x, y, r]) => ({ x, y, r }));
+  for (let i = points.length; i < count; i++) {
+    const j = i - points.length,
+      a = j * 2.3999632297,
+      ring = 42 + (j % 3) * 16;
+    result.push({
+      x: clamp(Math.round(180 + Math.cos(a) * ring), 80, 280),
+      y: clamp(
+        Math.round(
+          (shape === "高低错落" ? 100 : 105) + Math.sin(a) * ring * 0.7,
+        ),
+        40,
+        185,
+      ),
+      r: Math.round(Math.cos(a) * 18),
+    });
+  }
+  return result;
 }
 export function validLayout(layout, count) {
   return (

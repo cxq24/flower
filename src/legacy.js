@@ -157,7 +157,9 @@ export function freshState(rng = Math.random) {
     phase: "home",
     day: 1,
     coins: 20,
-    unlocked: FLOWERS.filter((f) => f.initial)
+    unlocked: FLOWERS.filter((f) =>
+      ["F01", "F02", "F03", "F04", "F05", "F06"].includes(f.id),
+    )
       .map((f) => f.id)
       .concat(WRAPS.filter((w) => w.initial).map((w) => w.id)),
     fridge: false,

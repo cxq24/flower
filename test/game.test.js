@@ -17,6 +17,7 @@ import {
   removeStem,
   buyDecor,
   placeDecor,
+  reorderStem,
   migrateState,
 } from "../src/game.js";
 import {
@@ -39,22 +40,27 @@ const arranging = () => {
   s.phase = "arrange";
   return setBouquet(s, stems);
 };
-test("new generous first order supports a full 100-point six-stem bouquet", () => {
-  const s = arranging(),
+test("new generous first order supports a full 100-point twelve-stem bouquet", () => {
+  const s = setBouquet(arranging(), [
+      ...Array(6).fill("F04"),
+      ...Array(4).fill("F03"),
+      "F05",
+      "F02",
+    ]),
     r = score(s.orders[0], s.bouquet, s.wrap);
-  assert.equal(total(s.bouquet, s.wrap), 31);
-  assert.equal(s.orders[0].budget, 42);
+  assert.equal(total(s.bouquet, s.wrap), 61);
+  assert.equal(s.orders[0].budget, 83);
   assert.equal(r.points, 100);
-  assert.equal(r.income, 43);
+  assert.equal(r.income, 78);
   assert.equal(legality(s), "");
 });
-test("new orders require 5-9 stems and cannot exceed budget", () => {
+test("new orders support 5-18 stems and cannot exceed budget", () => {
   let s = arranging();
   s = setBouquet(s, ["F04"]);
   assert.match(legality(s), /再选 4/);
-  s = setBouquet(s, Array(9).fill("F06"));
+  s = setBouquet(s, Array(18).fill("F06"));
   assert.match(legality(s), /超预算/);
-  assert.equal(setBouquet(s, Array(10).fill("F06")), s);
+  assert.equal(setBouquet(s, Array(19).fill("F06")), s);
 });
 test("taboos are advisory; packaging and all declared colors count", () => {
   const s = arranging();
@@ -107,11 +113,11 @@ test("delivery updates coins, XP, reputation and lifetime revenue only once", ()
   const s = arranging(),
     n = delivery(s);
   assert.equal(s.coins, 20);
-  assert.equal(n.coins, 63);
-  assert.equal(n.growth.lifetimeIncome, 43);
+  assert.equal(n.coins, 82);
+  assert.equal(n.growth.lifetimeIncome, 62);
   assert.equal(n.growth.totalOrders, 1);
-  assert.equal(n.growth.ratings[0], 5);
-  assert.equal(n.growth.xp, 37);
+  assert.equal(n.growth.ratings[0], 4);
+  assert.equal(n.growth.xp, 32);
   assert.equal(delivery(n), n);
   assert(validateState(n));
   assert(validateState(advance(n)));
@@ -228,13 +234,13 @@ test("decor purchase, placement, movement and storage preserve unrelated state",
   assert.equal(placeDecor(s, "D12", 100, 100), s);
   assert.equal(n.coins, s.coins);
 });
-test("content has 30 flowers, 12 wraps and 12 distinct decor items", () => {
-  assert.equal(FLOWERS.length, 30);
+test("content has 60 flowers, 12 wraps and 12 distinct decor items", () => {
+  assert.equal(FLOWERS.length, 60);
   assert.equal(WRAPS.length, 12);
   assert.equal(DECOR.length, 12);
-  assert.equal(new Set(FLOWERS.map((f) => f.id)).size, 30);
+  assert.equal(new Set(FLOWERS.map((f) => f.id)).size, 60);
   assert.equal(new Set(DECOR.map((f) => f.id)).size, 12);
-  assert.equal(UPGRADES.length, 35);
+  assert.equal(UPGRADES.length, 65);
 });
 test("large queues remain unique by order key and rare orders replace a slot", () => {
   for (const count of [3, 10, 22, 40]) {
@@ -244,7 +250,7 @@ test("large queues remain unique by order key and rare orders replace a slot", (
     assert(o[o.length - 1].rare);
     assert(
       o.every(
-        (x) => x.budget >= 40 && x.minBranches === 5 && x.maxBranches === 9,
+        (x) => x.budget >= 40 && x.minBranches === 5 && x.maxBranches === 18,
       ),
     );
   }
@@ -284,7 +290,7 @@ test("records with inconsistent placements, XP, or layout are refused", () => {
   const s = freshState();
   assert(validateState(s));
   for (const bad of [
-    { ...s, schema: 3 },
+    { ...s, schema: 4 },
     { ...s, coins: -1 },
     { ...s, layout: [{ x: 80, y: 80, r: 0 }] },
     {
@@ -312,4 +318,50 @@ test("V1 upgrade-store migration returns to a valid completed day without losing
   assert.equal(n.coins, old.coins);
   assert.equal(n.lastSummary.income, old.lastSummary.income);
   assert.equal(n.results.length, 3);
+});
+
+test("front/back changes drawing order without moving any flower positions or changing cost", () => {
+  const s = arranging(),
+    pos = JSON.parse(JSON.stringify(s.layout[0])),
+    price = total(s.bouquet, s.wrap);
+  const n = reorderStem(s, 0, true);
+  assert.equal(n.bouquet[n.bouquet.length - 1], s.bouquet[0]);
+  assert.deepEqual(n.layout[n.layout.length - 1], pos);
+  assert.equal(total(n.bouquet, n.wrap), price);
+  assert.equal(n.coins, s.coins);
+  assert(validateState(n));
+  const back = reorderStem(n, n.bouquet.length - 1, false);
+  assert.deepEqual(back.bouquet, s.bouquet);
+  assert.deepEqual(back.layout, s.layout);
+});
+test("all eighteen stems have valid default positions for each shape", () => {
+  for (const shape of ["自然散束", "圆形花束", "高低错落"]) {
+    const s = arranging();
+    s.shape = shape;
+    const n = setBouquet(s, Array(18).fill("F02"));
+    assert.equal(n.layout.length, 18);
+    assert(validateState(n));
+    assert.equal(legality(n), "");
+  }
+});
+test("schema-2 migration preserves decor, XP, positions and customer budget while enlarging capacity", () => {
+  const old = arranging();
+  old.schema = 2;
+  old.coins = 145;
+  old.orders.forEach((o) => {
+    o.budget = 42;
+    o.maxBranches = 9;
+  });
+  old.layout[0].x = 94;
+  old.store.owned.push("D02");
+  old.store.placements.push({ id: "D02", x: 180, y: 152 });
+  const n = migrateState(old);
+  assert(validateState(n));
+  assert.equal(n.schema, 3);
+  assert.equal(n.coins, 145);
+  assert.equal(n.orders[0].budget, 42);
+  assert.equal(n.orders[0].maxBranches, 18);
+  assert.equal(n.layout[0].x, 94);
+  assert.deepEqual(n.store, old.store);
+  assert.deepEqual(n.growth, old.growth);
 });
