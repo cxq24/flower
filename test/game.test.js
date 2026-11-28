@@ -290,7 +290,7 @@ test("records with inconsistent placements, XP, or layout are refused", () => {
   const s = freshState();
   assert(validateState(s));
   for (const bad of [
-    { ...s, schema: 4 },
+    { ...s, schema: 5 },
     { ...s, coins: -1 },
     { ...s, layout: [{ x: 80, y: 80, r: 0 }] },
     {
@@ -357,7 +357,7 @@ test("schema-2 migration preserves decor, XP, positions and customer budget whil
   old.store.placements.push({ id: "D02", x: 180, y: 152 });
   const n = migrateState(old);
   assert(validateState(n));
-  assert.equal(n.schema, 3);
+  assert.equal(n.schema, 4);
   assert.equal(n.coins, 145);
   assert.equal(n.orders[0].budget, 42);
   assert.equal(n.orders[0].maxBranches, 18);

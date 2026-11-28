@@ -56,3 +56,18 @@ test("rank response drops malformed numeric values and provides absent-name fall
   assert.equal(rows.length, 1);
   assert.equal(rows[0].nickname, "花店主理人");
 });
+
+test("preparing rankings retry with bounded backoff and never become fake empty lists", async () => {
+  let reads = 0;
+  const delays = [];
+  const s = scoped({
+    submitScore: async () => {},
+    getRankList: async () => {
+      reads++;
+      throw { errCode: 2002 };
+    },
+  });
+  await assert.rejects(loadRanking(0, s, false, async (ms) => delays.push(ms)));
+  assert.equal(reads, 4);
+  assert.deepEqual(delays, [500, 1000, 2000]);
+});

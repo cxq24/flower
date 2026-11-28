@@ -2538,3 +2538,409 @@ img {
     width: 44px;
   }
 }
+/* V1.3: native-aligned title, separate wallet and true top-level tabs. */
+.app {
+  --header-top: var(--safe-top, 0px);
+  --header-row-height: 40px;
+  --header-left: 16px;
+  --header-right: 16px;
+  --demo-height: 0px;
+  --nav-height: calc(60px + var(--safe-bottom, 0px));
+  --chrome-height: calc(var(--header-top) + var(--header-row-height) + 48px);
+}
+.app.is-demo {
+  --demo-height: 23px;
+}
+.demo-strip {
+  height: 23px;
+  line-height: 13px;
+  padding: 5px 0;
+}
+.topbar {
+  height: calc(var(--header-top) + var(--header-row-height) + 8px);
+  padding: var(--header-top) var(--header-right) 8px var(--header-left);
+  border-bottom: 0;
+  display: flex;
+  align-items: center;
+}
+.brand {
+  min-width: 0;
+  max-width: 100%;
+  height: var(--header-row-height);
+  font-size: 15px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.brand > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.brand-mark {
+  margin-right: 8px;
+}
+.brand-mark svg {
+  width: 27px;
+  height: 32px;
+}
+.wallet-row {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px;
+  border-top: 1px solid #e3e5d8;
+  border-bottom: 1px solid #dbe0cf;
+  background: #eff1e5;
+}
+.wallet-row > span {
+  font-size: 11px;
+  color: #6f7b64;
+}
+.wallet-row > span > small {
+  font-size: 10px;
+  margin-left: 7px;
+}
+.wallet-row > strong {
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+}
+.wallet-row .money {
+  font-size: 15px;
+}
+.wallet-row > strong > small {
+  font-size: 9px;
+  font-weight: 400;
+  margin-left: 5px;
+  color: #798368;
+}
+.save-status.sr-only {
+  display: block;
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
+.bottom-tabs {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 440px;
+  height: var(--nav-height);
+  padding: 0 10px var(--safe-bottom);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-around;
+  border-top: 1px solid #d6ddca;
+  background: #f8f7ef;
+  z-index: 15;
+  box-shadow: 0 -4px 16px rgba(59, 78, 43, 0.035);
+}
+.bottom-tabs button {
+  flex: 1;
+  height: 59px;
+  background: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #88917e;
+  font-size: 10px;
+  position: relative;
+}
+.bottom-tabs button svg {
+  margin-bottom: 5px;
+}
+.bottom-tabs [aria-current="page"] {
+  color: #385b38;
+  font-weight: 600;
+}
+.bottom-tabs [aria-current="page"]:before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 24px;
+  height: 2px;
+  border-radius: 3px;
+  background: #6d8d5b;
+}
+.app > .screen {
+  padding-bottom: calc(var(--nav-height) + 22px);
+}
+.app > .arrange,
+.app.is-demo > .arrange {
+  height: calc(
+    var(--viewport-height, 100vh) - var(--chrome-height) - var(--demo-height) -
+      var(--nav-height)
+  );
+  min-height: 0;
+  padding-bottom: 0;
+}
+.arrange-footer {
+  padding-bottom: 9px;
+}
+.reception,
+.feedback {
+  min-height: calc(
+    var(--viewport-height, 100vh) - var(--chrome-height) - var(--demo-height)
+  );
+  padding-bottom: calc(var(--nav-height) + 15px) !important;
+}
+.orders-hub > .button {
+  width: 100%;
+  margin-top: 22px;
+}
+.orders-hub h1 {
+  font-size: 29px;
+}
+.orders-hero {
+  height: 235px;
+  margin: 7px 0;
+}
+.orders-hub .day-slip {
+  margin-top: 8px;
+}
+.store-view .page-heading h1 {
+  font-size: 27px;
+}
+.store-view .store-stage {
+  height: 250px;
+  margin-top: 0;
+}
+.store-main-actions {
+  display: flex;
+  justify-content: space-between;
+  margin: 6px 0 18px;
+}
+.store-main-actions .button {
+  width: 48%;
+  padding: 10px 4px;
+  font-size: 12px;
+}
+.section-title > span {
+  font-size: 10px;
+  color: #758168;
+}
+.decor-inventory-card {
+  flex-shrink: 0;
+  width: 108px;
+  border: 1px solid #d7dfcb;
+  border-radius: 6px;
+  background: #f0f2e6;
+  padding: 4px;
+  margin-right: 8px;
+}
+.decor-inventory-card.selected {
+  border-color: #8b9f78;
+  background: #e6eddb;
+}
+.decor-inventory-card .decor-chip {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  padding: 4px 0;
+}
+.decor-inventory-card .decor-chip small {
+  margin-top: 4px;
+}
+.decor-inventory-card > .button {
+  width: 100%;
+  min-height: 44px;
+  font-size: 10px;
+  background: #dce8ce;
+  border: 1px solid #b7c9a6;
+  padding: 5px;
+}
+.decor-controls p {
+  font-size: 10px;
+  line-height: 1.7;
+  color: #768167;
+  margin-top: 7px;
+}
+.store-view details.facilities {
+  padding-top: 0;
+  margin-top: 10px;
+}
+.facilities > summary {
+  min-height: 44px;
+  font-size: 12px;
+  padding: 13px 0;
+  cursor: pointer;
+}
+.mine .page-heading h1 {
+  font-size: 29px;
+}
+.profile-summary {
+  display: flex;
+  align-items: center;
+  background: #eaf0df;
+  border: 1px solid #d7e1c9;
+  border-radius: 8px;
+  padding: 21px 17px;
+  margin: 20px 0;
+}
+.profile-summary .brand-mark {
+  margin-right: 16px;
+}
+.profile-summary strong {
+  font-size: 15px;
+  font-weight: 500;
+}
+.profile-summary p {
+  font-size: 11px;
+  color: #7a846d;
+  margin-top: 9px;
+}
+.mine-menu {
+  border-top: 1px solid var(--line);
+}
+.mine-menu button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border-bottom: 1px solid var(--line);
+  padding: 20px 3px;
+  min-height: 80px;
+}
+.mine-menu button > svg:first-child {
+  color: #80966c;
+  margin-right: 16px;
+}
+.mine-menu button > span {
+  flex: 1;
+}
+.mine-menu strong {
+  display: block;
+  font-weight: 500;
+  font-size: 14px;
+}
+.mine-menu small {
+  display: block;
+  font-size: 11px;
+  color: #7c8670;
+  margin-top: 7px;
+}
+.achievement-page .achievements {
+  margin-top: 20px;
+}
+.achievement-page .achievements em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 10px;
+}
+.achievement-page .achievements p > span {
+  flex: 1;
+}
+.my-rank {
+  padding: 18px 14px;
+  background: #e9efdd;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+  font-size: 12px;
+}
+.atlas-grid button strong {
+  font-size: 12px;
+}
+.flower-info-heading .eyebrow {
+  display: none;
+}
+.flower-reference .reference-note,
+.flower-reference .reference-sources {
+  display: none;
+}
+.flower-reference dl {
+  border-bottom: 0;
+}
+.flower-info-dialog {
+  max-height: 72vh;
+}
+.flower-info-scroll {
+  max-height: calc(72vh - 120px);
+}
+@media (min-width: 1040px) {
+  .bottom-tabs {
+    left: calc(50% - 80px);
+    transform: none;
+  }
+}
+@media (max-height: 700px) {
+  .store-view .store-stage {
+    height: 210px;
+  }
+  .orders-hero {
+    height: 180px;
+  }
+  .app > .arrange .arrange-stage {
+    height: 110px;
+    min-height: 70px;
+  }
+  .app > .arrange .shelf {
+    min-height: 107px;
+  }
+  .app > .arrange .compact-note {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+  .app > .arrange .arrange-footer {
+    padding-top: 6px;
+  }
+  .app > .arrange .arrange-message {
+    font-size: 9px;
+    padding: 3px 0;
+  }
+  .store-view .page-heading h1 {
+    font-size: 24px;
+  }
+}
+@media (max-width: 350px) {
+  .wallet-row {
+    padding: 0 12px;
+  }
+  .wallet-row > span > small {
+    display: none;
+  }
+  .brand {
+    font-size: 14px;
+  }
+}
+
+/* Keep the delivery action above tabs; short screens scroll the working area. */
+.arrange-workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.arrange-workspace > .arrange-stage {
+  min-height: 170px;
+}
+.arrange-workspace > .shelf {
+  min-height: 170px;
+}
+.arrange-footer {
+  position: relative;
+  z-index: 5;
+}
+@media (max-height: 700px) {
+  .app > .arrange .arrange-stage {
+    height: 170px;
+    min-height: 170px;
+    flex-shrink: 0;
+  }
+  .app > .arrange .shelf {
+    min-height: 150px;
+  }
+}

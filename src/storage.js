@@ -39,7 +39,8 @@ export function unpack(raw) {
     state &&
     state.schema !== SCHEMA &&
     state.schema !== 1 &&
-    state.schema !== 2
+    state.schema !== 2 &&
+    state.schema !== 3
   )
     throw new SaveError(
       "游戏存档来自其他版本，请保留数据并更新工具。",

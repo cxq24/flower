@@ -218,7 +218,7 @@ test("success without documented acknowledgement is not accepted", async () => {
 test("newer business schema blocks fallback to an older valid snapshot", async () => {
   const a = adapter();
   a.map.set(KEYS[0], pack(freshState(), 1));
-  a.map.set(KEYS[1], pack({ ...freshState(), schema: 4 }, 2));
+  a.map.set(KEYS[1], pack({ ...freshState(), schema: 5 }, 2));
   const original = Array.from(a.map.entries());
   const s = new SaveStore(a);
   await assert.rejects(s.load(), /其他版本/);
@@ -234,7 +234,7 @@ test("loading a real V1 snapshot migrates once and keeps an original recovery sl
   const s = new SaveStore(a);
   const loaded = await s.load();
   assert.equal(loaded.migrated, true);
-  assert.equal(loaded.state.schema, 3);
+  assert.equal(loaded.state.schema, 4);
   assert.equal(loaded.state.coins, 178);
   await s.save(loaded.state);
   assert.equal(JSON.parse(JSON.parse(a.map.get(KEYS[0])).payload).schema, 1);

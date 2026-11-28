@@ -1,3 +1,5 @@
+import { activeSection, selectSection } from "./navigation.js";
+import { headerLayout } from "./window-layout.js";
 import { knowledgeFor } from "./floriography.js";
 import {
   FLOWERS,
@@ -23,6 +25,7 @@ import {
   buyDecor,
   placeDecor,
   reorderStem,
+  useDecor,
 } from "./game.js";
 import { platformStorage, SaveStore, clientVersion } from "./storage.js";
 import { icon, bouquetArt, portrait, brandMark, stemTransform } from "./art.js";
@@ -35,7 +38,12 @@ import {
   trafficFor,
   facilitiesFor,
 } from "./progression.js";
-import { loadRanking } from "./ranking.js";
+import {
+  loadRanking,
+  submitRevenue,
+  RevenueSync,
+  personalRank,
+} from "./ranking.js";
 const root = document.getElementById("app"),
   announcer = document.getElementById("announcer");
 let state,
@@ -52,12 +60,13 @@ let state,
   renderedPage = null,
   selectedStem = -1,
   selectedDecor = "D01",
-  atlasId = "F03",
   grab = null,
   ranking = null,
   rankMessage = "",
   rankBusy = false,
   rankUnavailable = false;
+let revenueSync = null,
+  myRank = null;
 let infoFlowerId = null,
   infoReturnFocus = null,
   previousBodyOverflow = "";
@@ -97,11 +106,28 @@ function toast(text) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove("show"), 2300);
 }
+function saveStateAttribute() {
+  root.dataset.saveState = saveIssue ? "error" : pending ? "saving" : "saved";
+}
 function status() {
-  return `<div class="save-status ${saveIssue ? "save-failed" : ""}" role="status">${saveIssue ? icon("alert", 12) : pending ? '<span class="saving-dot"></span>' : icon("check", 12)}<span>${saveIssue ? "尚未保存" : pending ? "正在保存…" : "进度已保存"}</span></div>`;
+  return `<span class="save-status sr-only" role="status">${saveIssue ? "进度暂未保存" : pending ? "正在保存…" : ""}</span>`;
 }
 function header() {
-  return `<header class="topbar"><div class="brand">${!state.ui.view && ["reception", "arrange", "preview"].includes(state.phase) ? button("navigate-back", icon("back", 21), "header-back", `aria-label="${state.phase === "reception" ? "返回小店" : state.phase === "arrange" ? "返回客人" : "返回配花台"}"`) : brandMark}<span>奇怪订单花店<small>Lv.${state.growth.level} · 第 ${state.day} 天 · 已接 ${state.results.length}/${state.orders.length} 单</small></span></div><div class="header-right">${money(state.coins)}${status()}</div></header>`;
+  return `<header class="topbar"><div class="brand">${!state.ui.view && ["reception", "arrange", "preview"].includes(state.phase) ? button("navigate-back", icon("back", 21), "header-back", `aria-label="${state.phase === "reception" ? "返回首页" : state.phase === "arrange" ? "返回客人" : "返回配花台"}"`) : brandMark}<span>奇怪订单花店</span></div></header><div class="wallet-row"><span>Lv.${state.growth.level} · 第 ${state.day} 天 <small>已接 ${state.results.length}/${state.orders.length} 单</small></span><strong>${money(state.coins)}<small>金币</small></strong></div>${status()}`;
+}
+function bottomTabs() {
+  const active = activeSection(state);
+  return `<nav class="bottom-tabs" aria-label="主栏目">${[
+    ["home", "首页", "home"],
+    ["orders", "订单", "orders"],
+    ["market", "花市", "bag"],
+    ["mine", "我的", "user"],
+  ]
+    .map(
+      ([id, label, img]) =>
+        `<button data-action="section" data-section="${id}" aria-current="${active === id ? "page" : "false"}">${icon(img, 21)}<span>${label}</span></button>`,
+    )
+    .join("")}</nav>`;
 }
 function notice() {
   return `${saveIssue ? `<aside class="save-banner" role="alert"><p>${esc(saveIssue)}</p>${button("retry-save", "重试保存", "small")}</aside>` : ""}${recovery ? `<aside class="recovery-banner" role="status">${esc(recovery)}</aside>` : ""}`;
@@ -110,11 +136,8 @@ function growthBar() {
   const g = state.growth;
   return `<div class="growth-panel"><div><strong>Lv.${g.level} 花店</strong><span>经验 ${g.xp} / ${xpRequired(g.level)}</span></div><div class="xp-track"><i style="width:${(g.xp / xpRequired(g.level)) * 100}%"></i></div><p>接待上限 ${capacityFor(g.level)} 位 · ${g.totalOrders < 5 ? "试营业保护中" : `近期口碑 ${reputation(g).toFixed(1)} / 5`}</p><small class="growth-next">下一等级接待 ${capacityFor(g.level + 1)} 位 · 下个营业日预计 ${trafficFor(g).count} 位</small></div>`;
 }
-function navLinks() {
-  return `<nav class="home-links" aria-label="小店功能">${button("view-store", `${icon("bag", 18)} 我的小店`, "secondary")}${button("view-atlas", `${icon("leaf", 18)} 花语图鉴`, "secondary")}${button("view-records", `${icon("star", 18)} 经营记录`, "secondary")}</nav>`;
-}
 function home() {
-  return `<main class="home screen">${heading("一间小店，慢慢长成喜欢的样子", "今天，也好好开店。")}<div class="home-store">${storeArt(state)}<span class="store-caption">${facilitiesFor(state.growth.level).slice(-1)[0].name} · ${state.store.placements.length} 件装饰</span></div>${growthBar()}<div class="day-slip"><span class="slip-number">${state.orders.length}</span><div><strong>今天预计 ${state.orders.length} 位客人</strong><p>接待能力 ${state.dayCapacity} 位${state.dayTrafficRatio < 1 ? " · 口碑影响了今日客流" : " · 随时退出，下次接着营业"}</p></div></div><div class="home-bottom">${button(state.phase === "home" ? "open" : "resume", state.phase === "home" ? `把门打开 ${icon("arrow")}` : `继续第 ${state.orderIndex + 1} 位客人的订单 ${icon("arrow")}`)}${navLinks()}</div></main>`;
+  return `<main class="orders-hub screen">${heading("每一束，都从听懂开始", "今天的订单")}<div class="orders-hero">${bouquetArt(["F03", "F05", "F02", "F04", "F01"], "W01", "营业用花束插画")}</div><div class="day-slip"><span class="slip-number">${state.results.length} / ${state.orders.length}</span><div><strong>今日已完成 / 预计客人</strong><p>接待上限 ${state.dayCapacity} 位${state.dayTrafficRatio < 1 ? " · 近期口碑影响来客" : " · 随时暂停，接着做"}</p></div></div>${button(state.phase === "home" ? "open" : "resume", state.phase === "home" ? `开始营业 ${icon("arrow")}` : `继续当前订单 ${icon("arrow")}`, "primary")}<p class="quiet">配花预算由客人提供，不扣小店金币。</p></main>`;
 }
 function rules(o, compact = false) {
   return `<div class="order-rules ${compact ? "compact" : ""}"><div class="rule"><span>场合</span><strong>${esc(o.occasion)}</strong></div><div class="rule"><span>气质</span><strong>${esc(o.mood)}</strong></div><div class="rule wide"><span>禁忌</span><strong>${o.bans.length ? o.bans.map((b) => `<span class="ban">${esc(b)}</span>`).join("") : "没有特别禁忌"}</strong></div>${!compact ? `<div class="rule wide budget-rule"><span>预算 <small>含包装，不扣你的金币</small></span><strong>${money(o.budget)}</strong></div>` : ""}</div>`;
@@ -157,7 +180,7 @@ function arrange() {
     bad = violations(o, state.bouquet, state.wrap),
     invalid = legality(state),
     over = cost > o.budget;
-  return `<main class="arrange screen"><section class="compact-note" aria-label="订单要求"><div class="compact-top"><strong>${esc(o.name)}的订单</strong><span>${state.orderIndex + 1} / ${state.orders.length}</span></div>${rules(o, true)}</section><section class="arrange-stage" aria-label="配花预览"><div class="budget ${over ? "over" : ""}"><span>总价 / 预算</span><strong>${cost}<small> / ${o.budget}</small></strong><div class="budget-track"><i style="width:${Math.min(100, (cost / o.budget) * 100)}%"></i></div><small>含包装 · 不扣金币</small></div>${bouquetArt(state.bouquet, state.wrap, "可直接拖动的当前花束", state.layout, true, selectedStem)}${state.bouquet.length ? layerActions(true) : ""}<span class="bouquet-count">${state.bouquet.length} / ${maxBranches()} 枝</span></section>${layerList(true)}<div class="arrange-message ${over ? "warning" : bad.length ? "caution" : ""}" role="status">${over ? `超预算 ${cost - o.budget} 金币，请减一点` : bad.length ? `未满足：${bad.map(esc).join("、")}，仍可交货` : invalid || "配好了。去看看成品，还能调整位置。"}</div><section class="shelf"><div class="shelf-tabs" role="tablist" aria-label="货架分类"><button id="tab-flowers" role="tab" aria-selected="${shelf === "flowers"}" aria-controls="shelf-panel" data-action="shelf" data-tab="flowers">花材 <small>${FLOWERS.filter((f) => state.unlocked.includes(f.id)).length}</small></button><button id="tab-wraps" role="tab" aria-selected="${shelf === "wraps"}" aria-controls="shelf-panel" data-action="shelf" data-tab="wraps">包装 <small>${WRAPS.filter((w) => state.unlocked.includes(w.id)).length}</small></button><button class="atlas-shortcut" data-action="view-atlas">花语图鉴</button></div><div class="shelf-content" id="shelf-panel" role="tabpanel" aria-labelledby="tab-${shelf}">${shelf === "flowers" ? flowerShelf() : wrapShelf()}</div></section><footer class="arrange-footer">${button("clear", `${icon("trash", 17)} 重配`, "secondary", state.bouquet.length ? "" : "disabled")}${button("preview", `看看成品 ${icon("arrow", 18)}`, "primary", invalid || locked() ? "disabled" : "")}<p>${invalid || "满束之后，还可以亲手摆一摆。"}</p></footer></main>`;
+  return `<main class="arrange screen"><div class="arrange-workspace"><section class="compact-note" aria-label="订单要求"><div class="compact-top"><strong>${esc(o.name)}的订单</strong><span>${state.orderIndex + 1} / ${state.orders.length}</span></div>${rules(o, true)}</section><section class="arrange-stage" aria-label="配花预览"><div class="budget ${over ? "over" : ""}"><span>总价 / 预算</span><strong>${cost}<small> / ${o.budget}</small></strong><div class="budget-track"><i style="width:${Math.min(100, (cost / o.budget) * 100)}%"></i></div><small>含包装 · 不扣金币</small></div>${bouquetArt(state.bouquet, state.wrap, "可直接拖动的当前花束", state.layout, true, selectedStem)}${state.bouquet.length ? layerActions(true) : ""}<span class="bouquet-count">${state.bouquet.length} / ${maxBranches()} 枝</span></section>${layerList(true)}<div class="arrange-message ${over ? "warning" : bad.length ? "caution" : ""}" role="status">${over ? `超预算 ${cost - o.budget} 金币，请减一点` : bad.length ? `未满足：${bad.map(esc).join("、")}，仍可交货` : invalid || "配好了。去看看成品，还能调整位置。"}</div><section class="shelf"><div class="shelf-tabs" role="tablist" aria-label="货架分类"><button id="tab-flowers" role="tab" aria-selected="${shelf === "flowers"}" aria-controls="shelf-panel" data-action="shelf" data-tab="flowers">花材 <small>${FLOWERS.filter((f) => state.unlocked.includes(f.id)).length}</small></button><button id="tab-wraps" role="tab" aria-selected="${shelf === "wraps"}" aria-controls="shelf-panel" data-action="shelf" data-tab="wraps">包装 <small>${WRAPS.filter((w) => state.unlocked.includes(w.id)).length}</small></button><button class="atlas-shortcut" data-action="view-atlas">花语图鉴</button></div><div class="shelf-content" id="shelf-panel" role="tabpanel" aria-labelledby="tab-${shelf}">${shelf === "flowers" ? flowerShelf() : wrapShelf()}</div></section></div><footer class="arrange-footer">${button("clear", `${icon("trash", 17)} 重配`, "secondary", state.bouquet.length ? "" : "disabled")}${button("preview", `看看成品 ${icon("arrow", 18)}`, "primary", invalid || locked() ? "disabled" : "")}<p>${invalid || "满束之后，还可以亲手摆一摆。"}</p></footer></main>`;
 }
 function preview() {
   if (selectedStem < 0 || selectedStem >= state.bouquet.length)
@@ -197,16 +220,23 @@ function viewBack(label = "返回营业") {
 function storeView() {
   const d = byDecor(selectedDecor),
     placed = state.store.placements.some((p) => p.id === selectedDecor);
-  return `<main class="store-view screen">${viewBack()}${heading("门开着，花也开着", "一点点，成为你的店。", "拖动装饰摆放，也可点选后用方向键微调。")}<div class="store-stage">${storeArt(state, true, selectedDecor)}</div>${growthBar()}<section class="decor-editor"><div class="section-title"><h2>我的装饰 · ${state.store.owned.length} 件</h2>${button("view-market", "去花市逛逛 →", "text")}</div><div class="owned-decor">${state.store.owned.map((id) => `<button data-action="select-decor" data-id="${id}" class="decor-chip ${selectedDecor === id ? "selected" : ""}" aria-pressed="${selectedDecor === id}"><svg viewBox="-38 -62 76 88" aria-hidden="true">${decorDrawing(byDecor(id).type)}</svg><span>${byDecor(id).name}</span><small>${state.store.placements.some((p) => p.id === id) ? "已摆放" : "在仓库"}</small></button>`).join("")}</div>${d ? `<div class="decor-controls"><span>${d.name}</span><div>${button("decor-left", "←", "icon-button", 'aria-label="装饰向左"')}${button("decor-right", "→", "icon-button", 'aria-label="装饰向右"')}${button("decor-up", "↑", "icon-button", 'aria-label="装饰向上"')}${button("decor-down", "↓", "icon-button", 'aria-label="装饰向下"')}${button(placed ? "store-away" : "place-decor", placed ? "收回仓库" : "摆进小店", "small", locked() ? "disabled" : "")}</div></div>` : ""}</section><section class="facilities"><h2>等级带来的基础建设</h2>${facilitiesFor(
+  return `<main class="store-view screen">${heading("我的花店", "今天，也好好开店。")}<div class="store-stage">${storeArt(state, true, selectedDecor)}</div><div class="store-main-actions">${button("open-orders", state.phase === "home" ? "开始接单" : "继续营业", "primary")}${button("view-market", "去花市采购", "secondary")}</div><section class="decor-editor"><div class="section-title"><h2>装饰仓库 · ${state.store.owned.length} 件</h2><span>选好后，点“摆放”</span></div><div class="owned-decor">${state.store.owned
+    .map((id) => {
+      const inStore = state.store.placements.some((p) => p.id === id);
+      return `<article class="decor-inventory-card ${selectedDecor === id ? "selected" : ""}"><button data-action="select-decor" data-id="${id}" class="decor-chip" aria-pressed="${selectedDecor === id}"><svg viewBox="-38 -62 76 88" aria-hidden="true">${decorDrawing(byDecor(id).type)}</svg><span>${byDecor(id).name}</span><small>${inStore ? "店内使用中" : "在仓库"}</small></button>${button("use-decor", inStore ? "调整位置" : "摆放到店里", "small", `data-id="${id}" ${locked() ? "disabled" : ""}`)}</article>`;
+    })
+    .join(
+      "",
+    )}</div>${d ? `<div class="decor-controls"><span>${placed ? "正在布置" : "仓库中"} · ${d.name}</span><div>${button("decor-left", "←", "icon-button", 'aria-label="装饰向左"')}${button("decor-right", "→", "icon-button", 'aria-label="装饰向右"')}${button("decor-up", "↑", "icon-button", 'aria-label="装饰向上"')}${button("decor-down", "↓", "icon-button", 'aria-label="装饰向下"')}${button(placed ? "store-away" : "place-decor", placed ? "收回仓库" : "摆放到店里", "small", locked() ? "disabled" : "")}</div><p>${placed ? "拖动店里的装饰，或用方向按钮微调位置。" : "点击上方“摆放到店里”，这件装饰就会出现在门店。"}</p></div>` : ""}</section><details class="facilities"><summary>小店等级与基础设施</summary>${growthBar()}${facilitiesFor(
     state.growth.level,
   )
     .map(
       (f) =>
-        `<p>${icon("check", 14)} Lv.${f.level} · ${f.name}<small>已免费配置</small></p>`,
+        `<p>${icon("check", 14)} Lv.${f.level} · ${f.name}<small>已配置</small></p>`,
     )
     .join(
       "",
-    )}<details class="score-details"><summary>经验、口碑和客流怎么计算？</summary><p>每单基础12经验，加星级×4，再按订单得分每满20分加1。后面的等级需要更多经验；金币用于购买花材、包装和装饰。</p><p>近期口碑取最近10单平均星级。前5单保护客流；之后4.5星起全量来客，4.0星起85%，3.5星起70%，更低60%，人数向上取整且至少3位。基础接待能力不降低，好评能逐渐恢复客流。</p><p>升级获得的接待能力在下一天生成订单时生效。当前已经到店的客人不会消失。</p></details></section>${button("back-view", `布置好了，继续营业 ${icon("arrow")}`, "primary")}</main>`;
+    )}<p class="quiet">升级新增的接待能力从下一天生效。</p></details></main>`;
 }
 function market() {
   const items =
@@ -243,13 +273,15 @@ function market() {
             ? state.fridge
             : state.unlocked.includes(item.id),
         enough = state.coins >= item.price;
-      return `<article class="market-item"><div class="market-art">${item.decor ? `<svg viewBox="-80 -65 160 100" aria-hidden="true">${decorDrawing(item.type)}</svg>` : item.id.startsWith("F") ? `<img src="./flowers/${item.id}.svg" alt="">` : item.id.startsWith("W") ? `<span class="paper-swatch" style="background:${item.hex}"></span>` : icon("snow", 40)}</div><h2>${item.name}</h2><p>${item.description || (item.cold ? "需要冷藏柜才能使用" : item.tags ? item.tags.join(" · ") : "铃兰、郁金香需要它")}</p>${button(item.decor ? "buy-decor" : "buy", owned ? "已拥有" : enough ? `${item.price} 金币` : `${item.price} 金币 · 还差 ${item.price - state.coins}`, "small", `data-id="${item.id}" ${owned || !enough || locked() ? "disabled" : ""}`)}</article>`;
+      return `<article class="market-item"><div class="market-art">${item.decor ? `<svg viewBox="-80 -65 160 100" aria-hidden="true">${decorDrawing(item.type)}</svg>` : item.id.startsWith("F") ? `<img src="./flowers/${item.id}.svg" alt="">` : item.id.startsWith("W") ? `<span class="paper-swatch" style="background:${item.hex}"></span>` : icon("snow", 40)}</div><h2>${item.name}</h2><p>${item.description || (item.cold ? "需要冷藏柜才能使用" : item.tags ? item.tags.join(" · ") : "铃兰、郁金香需要它")}</p>${button(item.decor && owned ? "use-decor" : item.decor ? "buy-decor" : "buy", item.decor && owned ? "摆放到店里" : owned ? "已拥有" : enough ? `${item.price} 金币` : `${item.price} 金币 · 还差 ${item.price - state.coins}`, "small", `data-id="${item.id}" ${(owned && !item.decor) || (!owned && !enough) || locked() ? "disabled" : ""}`)}</article>`;
     })
     .join("")}</div></main>`;
 }
 function flowerReference(f) {
-  const k = knowledgeFor(f.id);
-  return `<div class="flower-reference"><p class="reference-label">资料中的花语</p><p class="atlas-meaning">${k.meanings.length ? k.meanings.map(esc).join(" · ") : "暂不作统一花语结论"}</p><p class="reference-note">${esc(k.note)}</p><dl><dt>游戏表达</dt><dd>${f.meanings.map(esc).join("、")}</dd><dt>气质</dt><dd>${f.tags.join("、")}</dd><dt>颜色</dt><dd>${f.colors.join("、")}</dd><dt>属性</dt><dd>${f.main ? "主花" : "衬花 / 叶材"} · ${f.pollen ? "有花粉标签" : "无花粉标签"}${f.romantic ? " · 浪漫强烈" : ""}</dd><dt>价格</dt><dd>${f.price} 金币 / 枝</dd></dl><p class="reference-note">游戏表达、气质与花粉标签用于订单评分，不是现实赠花或过敏判断。</p>${k.sources.length ? `<details class="reference-sources"><summary>资料出处 · 已核对</summary>${k.sources.map((x) => `<p>${esc(x.name)}</p>`).join("")}<small>核对日期 ${k.checked} · 不同文化和历史语境可能有差异。</small></details>` : ""}</div>`;
+  const k = knowledgeFor(f.id),
+    label = k.meanings.length || f.main ? "花语" : "类型",
+    meaning = k.meanings.length ? k.meanings[0] : f.main ? "无" : "配饰";
+  return `<div class="flower-reference"><p class="reference-label">${label}</p><p class="atlas-meaning">${esc(meaning)}</p><dl><dt>气质</dt><dd>${f.tags.join("、")}</dd><dt>颜色</dt><dd>${f.colors.join("、")}</dd><dt>属性</dt><dd>${f.main ? "主花" : "配饰"}</dd><dt>价格</dt><dd>${f.price} 金币 / 枝</dd></dl></div>`;
 }
 function mountFlowerInfo() {
   if (!infoFlowerId || document.getElementById("flower-info-overlay")) return;
@@ -279,12 +311,28 @@ function closeFlowerInfo() {
   infoReturnFocus = null;
 }
 function atlas() {
-  const f = byFlower(atlasId) || FLOWERS[0];
-  return `<main class="atlas screen">${viewBack()}${heading("认识花，也认识它的来历", "每一朵，都有话说。")}<article class="atlas-detail"><img src="./flowers/${f.id}.svg" alt="${f.name}原创插画"><div><h2>${f.name}</h2><small>${state.unlocked.includes(f.id) ? "已收集" : "可在花市解锁"}</small></div></article>${flowerReference(f)}<div class="atlas-grid">${FLOWERS.map((x) => `<button data-action="atlas-flower" data-id="${x.id}" class="${f.id === x.id ? "selected" : ""}" aria-pressed="${f.id === x.id}"><img src="./flowers/${x.id}.svg" alt=""><strong>${x.name}</strong><small>${state.unlocked.includes(x.id) ? "已收集" : "待解锁"}</small></button>`).join("")}</div></main>`;
+  return `<main class="atlas screen">${viewBack("返回我的")}${heading("花与心意", "花语图鉴", `${FLOWERS.length} 种花材 · 点一朵，看看它的花语`)}<div class="atlas-grid">${FLOWERS.map((f) => `<button data-action="atlas-flower" data-id="${f.id}" aria-label="查看${f.name}花语"><img src="./flowers/${f.id}.svg" alt=""><strong>${f.name}</strong><small>${state.unlocked.includes(f.id) ? "已收集" : "待解锁"}</small></button>`).join("")}</div></main>`;
+}
+function mine() {
+  return `<main class="mine screen">${heading("小店主理人", "我的")}<div class="profile-summary">${brandMark}<div><strong>Lv.${state.growth.level} 花店主理人</strong><p>累计完成 ${state.growth.totalOrders} 单 · 五星 ${state.growth.fiveStars} 单</p></div></div><nav class="mine-menu" aria-label="我的栏目">${[["atlas", "花语图鉴", "book", `已收集 ${FLOWERS.filter((f) => state.unlocked.includes(f.id)).length} / ${FLOWERS.length}`], ["achievements", "成长成就", "trophy", "看看小店的每一步"], ["records", "经营记录", "orders", "营业额、订单与口碑"], ...(!rankUnavailable ? [["ranking", "营业收入榜", "star", "看看大家的小店"]] : [])].map(([view, title, img, sub]) => `<button data-action="view-${view}">${icon(img, 24)}<span><strong>${title}</strong><small>${sub}</small></span>${icon("arrow", 17)}</button>`).join("")}</nav></main>`;
+}
+function achievements() {
+  const g = state.growth;
+  return `<main class="achievement-page screen">${viewBack("返回我的")}${heading("每一点成长，都值得记住", "成长成就")}<div class="achievements">${[
+    [g.totalOrders >= 1, "第一束心意", "完成第一单"],
+    [g.totalOrders >= 10, "熟悉的门铃", "累计完成10单"],
+    [g.fiveStars >= 10, "刚好被看懂", "累计10份五星评价"],
+    [state.store.owned.length >= 5, "小店有了模样", "收集5件装饰"],
+  ]
+    .map(
+      ([yes, title, detail]) =>
+        `<p class="${yes ? "earned" : ""}">${icon(yes ? "check" : "lock", 20)}<span><strong>${title}</strong><small>${detail}</small></span><em>${yes ? "已达成" : "未达成"}</em></p>`,
+    )
+    .join("")}</div></main>`;
 }
 function records() {
   const g = state.growth;
-  return `<main class="records screen">${viewBack()}${heading("小店的每一步，都算数", "你的经营手记。")}<div class="record-grid">${[
+  return `<main class="records screen">${viewBack("返回我的")}${heading("一笔一笔，记下成长", "经营记录")}<div class="record-grid">${[
     ["累计接单", g.totalOrders, "单"],
     ["累计营业收入", g.lifetimeIncome, "金币"],
     ["最佳单日", g.bestDayIncome, "金币"],
@@ -294,19 +342,12 @@ function records() {
       ([name, n, unit]) =>
         `<div><span>${name}</span><strong>${n}<small>${unit}</small></strong></div>`,
     )
-    .join("")}</div>${growthBar()}<div class="achievements"><h2>小小成就</h2>${[
-    [g.totalOrders >= 1, "第一束心意", "完成第一单"],
-    [g.totalOrders >= 10, "熟悉的门铃", "累计完成10单"],
-    [g.fiveStars >= 10, "刚好被看懂", "累计10份五星评价"],
-    [state.store.owned.length >= 5, "小店有了模样", "收集5件装饰"],
-  ]
-    .map(
-      ([yes, title, detail]) =>
-        `<p class="${yes ? "earned" : ""}">${icon(yes ? "check" : "lock", 17)}<span><strong>${title}</strong><small>${detail}${yes ? " · 已达成" : ""}</small></span></p>`,
-    )
     .join(
       "",
-    )}</div><section class="rank-section"><h2>公开营业收入榜</h2><p>按累计营业收入排名，花金币买升级不影响成绩。平台内测需授权；不支持时保留个人记录。</p>${rankUnavailable ? "" : button("ranking", rankBusy ? "正在读取…" : "提交成绩并查看榜单", "secondary", rankBusy ? "disabled" : "")}${rankMessage ? `<p role="status">${esc(rankMessage)}</p>` : ""}${ranking ? `<ol>${ranking.map((r) => `<li><span>${r.rank}. ${esc(r.nickname)}</span><strong>${r.score.toFixed(4)} 万金币</strong></li>`).join("")}</ol>` : ""}</section><p class="quiet">旧版未记录的历史订单无法准确补算，累计数据从已知订单继续记录。</p></main>`;
+    )}</div>${growthBar()}<details class="score-details"><summary>经验、口碑和客流怎么计算？</summary><p>每单基础12经验，加星级×4，再按订单得分每满20分加1。后面的等级需要更多经验；金币用于购买花材、包装和装饰。</p><p>近期口碑取最近10单平均星级。前5单保护客流；之后4.5星起全量来客，4.0星起85%，3.5星起70%，更低60%，人数向上取整且至少3位。基础接待能力不降低，好评能逐渐恢复客流。</p><p>升级获得的接待能力在下一天生成订单时生效。当前已经到店的客人不会消失。</p></details></main>`;
+}
+function rankingView() {
+  return `<main class="ranking-page screen">${viewBack("返回我的")}${heading("花店之间的一点小较量", "营业收入榜", "按累计营业收入排名，采购不会减少成绩。")}<section class="rank-section">${myRank ? `<div class="my-rank"><span>我的排名</span><strong>${myRank.status === "EXACT" ? `第 ${myRank.rank} 名` : myRank.status === "OVER_LIMIT" ? "500+" : "暂无成绩"}</strong></div>` : ""}${!rankUnavailable ? button("ranking", rankBusy ? "正在读取…" : "刷新排行榜", "secondary", rankBusy ? "disabled" : "") : ""}${rankMessage ? `<p role="status">${esc(rankMessage)}</p>` : ""}${ranking ? `<ol>${ranking.map((r) => `<li><span>${r.rank}. ${esc(r.nickname)}</span><strong>${r.score.toFixed(4)} 万金币</strong></li>`).join("")}</ol>` : ""}</section></main>`;
 }
 function levelDialog() {
   const p = state.growth.pendingLevel;
@@ -322,12 +363,20 @@ function render(focus = false) {
     action = active && active.dataset.action,
     id = active && active.dataset.id,
     activeIndex = active && active.dataset.index;
+  const workspaceScroll =
+    root.querySelector(".arrange-workspace")?.scrollTop || 0;
   const pageChanged = renderedPage !== page;
   root.classList.toggle("phase-enter", pageChanged);
+  root.classList.toggle("is-demo", demo);
+  saveStateAttribute();
   renderedPage = page;
   const views = {
     home,
-    lobby: home,
+    lobby: storeView,
+    orders: home,
+    mine,
+    achievements,
+    ranking: rankingView,
     reception,
     arrange,
     preview,
@@ -339,8 +388,10 @@ function render(focus = false) {
     atlas,
     records,
   };
-  root.innerHTML = `${demo ? '<div class="demo-strip">浏览器演示 · 仅保存于此浏览器</div>' : ""}${header()}${notice()}${views[page]()}${levelDialog()}`;
+  root.innerHTML = `${demo ? '<div class="demo-strip">浏览器演示 · 仅保存于此浏览器</div>' : ""}${header()}${notice()}${views[page]()}${bottomTabs()}${levelDialog()}`;
   if (pageChanged) window.scrollTo(0, 0);
+  const workspace = root.querySelector(".arrange-workspace");
+  if (workspace) workspace.scrollTop = workspaceScroll;
   const panel = root.querySelector(".shelf-content");
   if (panel) panel.scrollTop = scroll;
   if (state.growth.pendingLevel) {
@@ -363,6 +414,7 @@ function render(focus = false) {
   // Feedback is deliberately user-paced so scoring explanations stay readable.
 }
 function updateSaveStatus() {
+  saveStateAttribute();
   const el = root.querySelector(".save-status");
   if (el) el.outerHTML = status();
 }
@@ -372,6 +424,7 @@ async function persist(snapshot) {
   try {
     await store.save(snapshot);
     saveIssue = "";
+    revenueSync?.queue(snapshot.growth.lifetimeIncome);
   } catch (error) {
     saveIssue = error.message || "进度未能保存，请重试。";
     say(saveIssue);
@@ -390,7 +443,10 @@ function commit(next, focus = false) {
 function openView(view) {
   const n = clone(state);
   n.ui = { view, returnView: state.ui.view };
-  return commit(n, true);
+  const result = commit(n, true);
+  if (view === "ranking")
+    Promise.resolve(result).then(() => dispatch("ranking"));
+  return result;
 }
 async function dispatch(action, data = {}) {
   if (action === "close-info") {
@@ -409,15 +465,31 @@ async function dispatch(action, data = {}) {
     return;
   }
   let n;
+  if (action === "section")
+    return commit(selectSection(state, data.section), true);
+  if (action === "open-orders") {
+    if (state.phase === "home") {
+      n = clone(state);
+      n.phase = "reception";
+      n.ui = { view: null, returnView: null };
+      return commit(n, true);
+    }
+    return commit(selectSection(state, "orders"), true);
+  }
+  if (action === "use-decor") {
+    const alreadyPlaced = state.store.placements.some((p) => p.id === data.id);
+    n = useDecor(state, data.id);
+    selectedDecor = data.id;
+    await commit(n, true);
+    root.querySelector(".store-stage")?.scrollIntoView({ block: "center" });
+    toast(alreadyPlaced ? "已选中，拖动装饰调整位置" : "已摆放到店里");
+    return;
+  }
   if (action.startsWith("view-")) return openView(action.slice(5));
   if (action === "back-view") {
-    n = clone(state);
-    n.ui.view = state.ui.view === "market" ? "store" : state.ui.returnView;
-    n.ui.returnView =
-      n.ui.view === "store" && !["home", "result"].includes(state.phase)
-        ? "lobby"
-        : null;
-    return commit(n, true);
+    if (["atlas", "records", "achievements", "ranking"].includes(state.ui.view))
+      return commit(selectSection(state, "mine"), true);
+    return commit(selectSection(state, "home"), true);
   }
   if (action === "ack-level") {
     n = clone(state);
@@ -429,8 +501,7 @@ async function dispatch(action, data = {}) {
     return;
   }
   if (action === "atlas-flower") {
-    atlasId = data.id;
-    render();
+    showFlowerInfo(data.id);
     return;
   }
   if (action === "ranking") {
@@ -438,10 +509,17 @@ async function dispatch(action, data = {}) {
     rankMessage = "";
     render();
     try {
-      ranking = await loadRanking(state.growth.lifetimeIncome);
+      ranking = await loadRanking(state.growth.lifetimeIncome, window, false);
+      try {
+        myRank = await personalRank();
+      } catch (_) {
+        myRank = null;
+      }
       if (!ranking.length) rankMessage = "榜单目前还没有记录。";
     } catch (e) {
-      rankMessage = e.message;
+      rankMessage = e.unavailable
+        ? "排行榜暂未开放。"
+        : "榜单暂时未能加载，请稍后再试。";
       rankUnavailable = !!e.unavailable;
     } finally {
       rankBusy = false;
@@ -545,7 +623,8 @@ async function dispatch(action, data = {}) {
     return;
   }
   if (action === "navigate-back") {
-    if (state.phase === "reception") return openView("lobby");
+    if (state.phase === "reception")
+      return commit(selectSection(state, "home"), true);
     n = clone(state);
     n.phase = state.phase === "preview" ? "arrange" : "reception";
     return commit(n, true);
@@ -560,6 +639,7 @@ async function dispatch(action, data = {}) {
       n = clone(state);
       if (n.phase !== "home") return;
       n.phase = "reception";
+      n.ui = { view: null, returnView: null };
       return commit(n, true);
     case "arrange":
       if (state.phase !== "reception") return;
@@ -789,7 +869,10 @@ root.addEventListener("pointerup", finishDrag);
 root.addEventListener("pointercancel", finishDrag);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) clearTimeout(feedbackTimer);
-  else if (state && !infoFlowerId) render();
+  else if (state && !infoFlowerId) {
+    revenueSync?.queue(state.growth.lifetimeIncome);
+    render();
+  }
 });
 async function applySafeArea() {
   root.style.setProperty("--viewport-height", `${window.innerHeight}px`);
@@ -805,19 +888,15 @@ async function applySafeArea() {
   try {
     const r = await mini.getWindowInfo();
     if (!r || !r.safeArea || !r.windowHeight) return;
-    const menu = r.menuButtons || {},
-      visible = (p) => p && p.width > 0 && p.height > 0,
-      rects = visible(menu.capsule)
-        ? [menu.capsule]
-        : [menu.back, menu.me, menu.share].filter(visible);
-    root.style.setProperty(
-      "--safe-top",
-      `${rects.reduce((n, p) => Math.max(n, p.bottom), Math.max(0, r.safeArea.top || 0)) + (rects.length ? 8 : 0)}px`,
-    );
-    root.style.setProperty(
-      "--safe-bottom",
-      `${Math.max(0, r.windowHeight - r.safeArea.bottom || 0)}px`,
-    );
+    const layout = headerLayout(r);
+    for (const [key, value] of Object.entries({
+      top: layout.top,
+      "row-height": layout.height,
+      left: layout.left,
+      right: layout.right,
+    }))
+      root.style.setProperty(`--header-${key}`, `${value}px`);
+    root.style.setProperty("--safe-bottom", `${layout.bottom}px`);
   } catch (_) {}
 }
 window.addEventListener("resize", applySafeArea);
@@ -832,7 +911,21 @@ async function boot() {
     if (saved.migrated)
       recovery = "旧版进度已保留，新增开店花材已补齐。新订单可搭配更多花枝。";
     else if (saved.recovered) recovery = "已从上一份有效记录恢复进度。";
+    revenueSync?.dispose();
+    revenueSync = new RevenueSync({
+      submit: (income) => submitRevenue(income),
+      onStatus: (result) => {
+        if (result.available === false) {
+          rankUnavailable = true;
+          rankMessage = "排行榜暂未开放。";
+        } else if (result.available) {
+          rankUnavailable = false;
+        }
+        if (state && ["mine", "ranking"].includes(state.ui.view)) render();
+      },
+    });
     render();
+    revenueSync.queue(state.growth.lifetimeIncome);
     applySafeArea();
   } catch (error) {
     state = null;

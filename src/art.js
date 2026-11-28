@@ -4,6 +4,13 @@ export const brandMark =
   '<span class="brand-mark"><svg aria-hidden="true" width="32" height="38" viewBox="0 0 32 38" fill="none"><path d="M16 18C-1-1 4 30 16 18C29 2 30 32 16 18C-2 13 28-3 16 18M16 18C18 24 17 30 13 36M16 28C9 21 5 26 16 28" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>';
 export const icon = (name, size = 20) => {
   const paths = {
+    home: "M3 11 12 3l9 8M5 10v11h14V10M9 21v-7h6v7",
+    orders: "M6 3h12v18H6V3Zm3 5h6m-6 4h6m-6 4h4",
+    user: "M8 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0M4 21v-3a8 8 0 0 1 16 0v3",
+    book: "M12 5Q7 2 2 4v16q5-2 10 1 5-3 10-1V4q-5-2-10 1v16",
+    trophy:
+      "M7 3h10v7a5 5 0 0 1-10 0V3Zm0 2H3v3a4 4 0 0 0 4 4m10-7h4v3a4 4 0 0 1-4 4M12 15v5m-4 1h8",
+
     arrow: "M5 12h14M13 6l6 6-6 6",
     back: "M19 12H5m6-6-6 6 6 6",
     plus: "M12 5v14M5 12h14",

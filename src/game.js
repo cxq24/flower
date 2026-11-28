@@ -1,3 +1,4 @@
+import { UI_VIEWS, normalizeNavigation } from "./navigation.js";
 import {
   FLOWERS,
   WRAPS,
@@ -14,7 +15,7 @@ import {
 import { makeLayout, validLayout, SHAPES, clamp } from "./layout.js";
 import { freshGrowth, award, trafficFor, validGrowth } from "./progression.js";
 import { validateState as validateV1 } from "./legacy.js";
-export const SCHEMA = 3;
+export const SCHEMA = 4;
 export const clone = (x) => JSON.parse(JSON.stringify(x));
 export function availableFlowers(state) {
   return FLOWERS.filter(
@@ -190,7 +191,7 @@ export function freshState(rng = Math.random) {
     dayCapacity: 3,
     dayTrafficRatio: 1,
     store: { owned: ["D01"], placements: [{ id: "D01", x: 62, y: 267 }] },
-    ui: { view: null, returnView: null },
+    ui: { view: "store", returnView: null },
   };
 }
 export function delivery(state, rng = Math.random) {
@@ -439,12 +440,8 @@ export function validateState(s) {
     return false;
   if (
     !s.ui ||
-    ![null, "lobby", "store", "market", "atlas", "records"].includes(
-      s.ui.view,
-    ) ||
-    ![null, "lobby", "store", "market", "atlas", "records"].includes(
-      s.ui.returnView,
-    )
+    !UI_VIEWS.includes(s.ui.view) ||
+    !UI_VIEWS.includes(s.ui.returnView)
   )
     return false;
   if (
@@ -492,6 +489,11 @@ export function validateState(s) {
 
 export function migrateState(raw) {
   if (raw && raw.schema === SCHEMA) return clone(raw);
+  if (raw && raw.schema === 3) {
+    const n = clone(raw);
+    n.schema = SCHEMA;
+    return normalizeNavigation(n);
+  }
   if (raw && raw.schema === 2) {
     const n = clone(raw);
     n.schema = SCHEMA;
@@ -503,7 +505,7 @@ export function migrateState(raw) {
     n.orders.forEach((o, i) => {
       if (i >= n.orderIndex) o.maxBranches = Math.max(o.maxBranches, 18);
     });
-    return n;
+    return normalizeNavigation(n);
   }
   if (!raw || raw.schema !== 1 || !validateV1(raw))
     throw new Error("旧版存档校验未通过，不会覆盖原记录。");
@@ -534,7 +536,7 @@ export function migrateState(raw) {
   s.store = { owned: ["D01"], placements: [{ id: "D01", x: 62, y: 267 }] };
   s.ui = { view: raw.phase === "shop" ? "market" : null, returnView: null };
   if (s.phase === "shop") s.phase = "result";
-  return s;
+  return normalizeNavigation(s);
 }
 export function setBouquet(state, ids) {
   if (
@@ -609,4 +611,13 @@ export function reorderStem(state, index, front = true) {
   n.bouquet.splice(target, 0, id);
   n.layout.splice(target, 0, p);
   return n;
+}
+
+export function useDecor(state, id) {
+  const d = byDecor(id);
+  if (!d || !state.store.owned.includes(id)) return state;
+  const n = clone(state);
+  n.ui = { view: "store", returnView: null };
+  if (n.store.placements.some((p) => p.id === id)) return n;
+  return placeDecor(n, id, d.x, d.y);
 }
